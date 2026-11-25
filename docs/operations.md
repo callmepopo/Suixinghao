@@ -1,8 +1,8 @@
 # 运行、日常测试与回退
 
-## App Store安装（2026-10-28已核验）
+## App Store 安装（2026-11-25 已核验）
 
-App 0.1.13/build63已正式上架，可通过[App Store下载](https://apps.apple.com/us/app/id6820851330)安装。需自建兼容NAS服务、模块及SIM卡，并在App填写自己的HTTPS服务地址和独立App Key；部署与自动推送配置继续按下述文档执行。历史TestFlight仍为测试渠道，GitHub旧Release附件版本以该Release清单为准，最新服务包见独立服务Release。
+App 0.1.14/build71 已正式上架，可通过[App Store 下载](https://apps.apple.com/us/app/id6820851330)安装。需自建兼容 NAS 服务，准备模块和 SIM 卡，并在 App 填写服务地址和独立 App Key。测试渠道与发布状态见[发布流程](releasing.md)。
 
 
 安装和参数的唯一通用说明在 [Unraid部署](../deploy/unraid/README.md)，接口以 [API](API.md) 为准。
@@ -23,6 +23,8 @@ App 0.1.13/build63已正式上架，可通过[App Store下载](https://apps.appl
 - 安装、前台接入、真实功能与正式推送分别记录结果；通过项见CHANGELOG，未实际执行的项目保持待验。开发测试不自动触发GitHub或商店发布。
 
 ## 升级与回退
+
+已正常使用服务端 0.1.14 的用户可直接覆盖安装 App 0.2.2，沿用原服务地址和 App Key。电话和短信继续使用原接口。「历史」、未接角标和短信网页链接随 App 更新即可使用。服务端未返回 SINR 或频段时，App 用原有 `x/31` 显示信号，频段显示「—」。锁屏来电和短信提醒沿用已有的 Production 推送授权与配置。
 
 检查电话idle、旧版本/构建与配置备份齐全 → 用service.sh stop优雅等待 → 替换服务二进制及配套脚本 → start → 核对版本/commit、鉴权与idle。停止返回失败时先处理原进程，不能强行覆盖。
 
