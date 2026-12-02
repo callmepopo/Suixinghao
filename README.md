@@ -4,9 +4,11 @@
 
 将家里的蜂窝通信模块接入自建服务，在 iPhone 或 iPad 上使用自己的号码收发短信、拨打和接听电话。网页用于验证部署，随行号 App 是日常使用入口。
 
-> **App 0.1.14（build 71）已上架 App Store**，[App Store下载](https://apps.apple.com/us/app/id6820851330)。外部 TestFlight 当前可安装 **0.2.0（build 74）**，支持 iPad。**0.2.2（build 81）** 已通过内部测试，于 2026-11-25 提交外部 Beta 审核，包含「历史」入口、未接来电角标和可点开的短信网页链接。GitHub 服务端安装包见下方。
+> **App 0.1.14（build 71）已上架 App Store**，[App Store下载](https://apps.apple.com/us/app/id6820851330)。**App 0.2.2（build 81）** 已通过外部 TestFlight 审核，网友可安装；同一构建已于 2026-12-02 提交 App Store 正式审核，通过后自动上架。0.2.2 支持 iPad，新增「历史」入口、未接来电角标、可点开的短信网页链接，以及信号质量、频段和 SIM／无信号提示（后三项需服务端 0.1.15 及以上）。[App 0.2.2 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.2)
 
-服务端0.1.14/build15新增默认官方中继，并保留0.1.13起的授权重新申请功能：允许用户主动解除后保留同一NAS实例身份重新申请，并在现有官方App中再次确认；旧凭据永久失效，发布者管理员撤销仍不可自行恢复。可从[独立服务端测试版 Release](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.14)下载，iOS App不需修改或升版。**已注册的中继域名继续可用，原凭证与授权不因新域名上线失效。新的默认中继地址是 `sxhpush.jphr.cc`；升级保留已有显式配置及自动授权原地址，不自动迁移。**
+> **服务端 0.1.16（build 22）** 已发布：[server-v0.1.16](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.16)。相对 0.1.14 新增信号质量（SINR）、频段与 SIM／无信号诊断，以及默认关闭的维护者通话诊断开关；中继、推送授权和模块设置不变。
+
+服务端0.1.14/build15新增默认官方中继，并保留0.1.13起的授权重新申请功能：允许用户主动解除后保留同一NAS实例身份重新申请，并在现有官方App中再次确认；旧凭据永久失效，发布者管理员撤销仍不可自行恢复。当时的安装包见[server-v0.1.14](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.14)，最新服务端见上方 server-v0.1.16。**已注册的中继域名继续可用，原凭证与授权不因新域名上线失效。新的默认中继地址是 `sxhpush.jphr.cc`；升级保留已有显式配置及自动授权原地址，不自动迁移。**
 
 [自动推送：前提与开通步骤](docs/automatic-push.md) · [部署指南](deploy/unraid/README.md) · [iOS 客户端](ios/README.md) · [接口规范](docs/API.md) · [已知限制](docs/limitations.md) · [问题反馈](https://github.com/callmepopo/Suixinghao/issues)
 
@@ -68,7 +70,7 @@ App 不内置个人服务地址或 Key，Key 保存在本机钥匙串；服务�
 
 新 App 身份为 **Suixinghao / com.junpo.suixinghao**，显示名称为“随行号”。它按新 App 安装，需重新配置服务；旧 App 的本机数据不会自动迁移。
 
-App 0.1.14/build71已正式上架（0.2.0支持iPad，目前为TestFlight测试版）；分发地区保持既有美国、香港、印度、土耳其、菲律宾范围，不含中国大陆。官方App的锁屏推送由发布者维护Apple身份，用户无需Apple开发者账号或VPS。当前提供受控自动绑定及原手工方式，前提、部署与验收见[自动开通说明](docs/automatic-push.md)和[中继契约](docs/push-relay.md)。
+App 0.1.14/build71已正式上架；支持iPad的0.2.2/build81已通过外部TestFlight并于2026-12-02提交正式审核；分发地区保持既有美国、香港、印度、土耳其、菲律宾范围，不含中国大陆。官方App的锁屏推送由发布者维护Apple身份，用户无需Apple开发者账号或VPS。当前提供受控自动绑定及原手工方式，前提、部署与验收见[自动开通说明](docs/automatic-push.md)和[中继契约](docs/push-relay.md)。
 
 正式版本将对应固定源码标签、提交、构建环境和产物证明。App 关于页显示源码身份；未提交或有修改的本地构建会明确标记。详见 [发布与源码追溯](docs/releasing.md)。
 

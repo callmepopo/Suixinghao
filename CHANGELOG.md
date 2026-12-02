@@ -1,5 +1,11 @@
 # 变更记录
 
+## 发布 — App 0.2.2/build81 与服务端 0.1.16/build22（2026-12-02）
+
+- App 0.2.2/build81：外部 TestFlight 审核通过（`IN_BETA_TESTING`）；同一构建提交 App Store 正式审核，通过后自动发布，新增 13 英寸 iPad 商店截图。GitHub Release `app-v0.2.2` 指向 `b1011d0`。
+- 服务端 0.1.16/build22：GitHub Release `server-v0.1.16` 指向 `aa3395f`，附 Linux amd64 安装包，二进制与维护者 NAS 运行的一致。默认关闭的诊断开关只在维护者放置计划文件时生效。
+- 只更新文档与发布，不升版本、不重建软件。
+
 ## App 0.2.2/build81（TestFlight 候选）
 
 - 沿用 build80 的功能，使用 Production 推送签名构建。维护者确认 SE3 内测通过。
