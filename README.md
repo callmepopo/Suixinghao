@@ -4,7 +4,7 @@
 
 将家里的蜂窝通信模块接入自建服务，在 iPhone 或 iPad 上使用自己的号码收发短信、拨打和接听电话。网页用于验证部署，随行号 App 是日常使用入口。
 
-> **App 0.1.14（build 71）已上架 App Store**，[App Store下载](https://apps.apple.com/us/app/id6820851330)。**App 0.2.2（build 81）** 已通过外部 TestFlight 审核，网友可安装；同一构建已于 2026-12-02 提交 App Store 正式审核，通过后自动上架。0.2.2 支持 iPad，新增「历史」入口、未接来电角标、可点开的短信网页链接，以及信号质量、频段和 SIM／无信号提示（后三项需服务端 0.1.15 及以上）。[App 0.2.2 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.2)
+> **App 0.2.2（build 81）已上架 App Store**，[App Store下载](https://apps.apple.com/us/app/id6820851330)（2026-12-06 核对 Apple 状态 `READY_FOR_SALE`）。0.2.2 支持 iPad，新增「历史」入口、未接来电角标、可点开的短信网页链接，以及信号质量、频段和 SIM／无信号提示（后三项需服务端 0.1.15 及以上）。[App 0.2.2 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.2)
 
 > **服务端 0.1.16（build 22）** 已发布：[server-v0.1.16](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.16)。相对 0.1.14 新增信号质量（SINR）、频段与 SIM／无信号诊断，以及默认关闭的维护者通话诊断开关；中继、推送授权和模块设置不变。
 
@@ -70,7 +70,7 @@ App 不内置个人服务地址或 Key，Key 保存在本机钥匙串；服务�
 
 新 App 身份为 **Suixinghao / com.junpo.suixinghao**，显示名称为“随行号”。它按新 App 安装，需重新配置服务；旧 App 的本机数据不会自动迁移。
 
-App 0.1.14/build71已正式上架；支持iPad的0.2.2/build81已通过外部TestFlight并于2026-12-02提交正式审核；分发地区保持既有美国、香港、印度、土耳其、菲律宾范围，不含中国大陆。官方App的锁屏推送由发布者维护Apple身份，用户无需Apple开发者账号或VPS。当前提供受控自动绑定及原手工方式，前提、部署与验收见[自动开通说明](docs/automatic-push.md)和[中继契约](docs/push-relay.md)。
+支持iPad的App 0.2.2/build81已正式上架（2026-12-06核对），取代0.1.14/build71；分发地区保持既有美国、香港、印度、土耳其、菲律宾范围，不含中国大陆。官方App的锁屏推送由发布者维护Apple身份，用户无需Apple开发者账号或VPS。当前提供受控自动绑定及原手工方式，前提、部署与验收见[自动开通说明](docs/automatic-push.md)和[中继契约](docs/push-relay.md)。
 
 正式版本将对应固定源码标签、提交、构建环境和产物证明。App 关于页显示源码身份；未提交或有修改的本地构建会明确标记。详见 [发布与源码追溯](docs/releasing.md)。
 

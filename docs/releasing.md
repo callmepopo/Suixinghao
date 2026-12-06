@@ -1,5 +1,7 @@
 # 日常测试、正式发布与源码追溯
 
+> 上架核验（2026-12-06）。App 0.2.2/build81 正式审核通过并自动发布：Apple 读回版本 `READY_FOR_SALE`、审核单 `COMPLETE`（具体通过时间接口未给出）。GitHub Release `app-v0.2.2` 由 prerelease 改为正式版并设为 Latest（仍指向 `b1011d0`），`app-v0.1.14` 保留为历史版本。iPad 按设备分工改装商店正式版，Production 锁屏来电以实测为准。
+
 > 发布更新（2026-12-02）。App 0.2.2/build81 外部 TestFlight 审核已通过（Apple 读回 `APPROVED`、外部 `IN_BETA_TESTING`）。按维护者指令：同一 build81 提交 App Store 正式审核（版本与审核单均读回 `WAITING_FOR_REVIEW`，通过后自动发布；新增 13 英寸 iPad 截图，取自模拟器演示模式；描述和审核说明补充 iPad，历史演示附件沿用）；发布 GitHub Release `app-v0.2.2`（指向原构建提交 `b1011d0`）与 `server-v0.1.16`（服务端 0.1.16/build22，来源 `aa3395f`，安装包二进制与维护者 NAS 运行的一致）。上架 iPad 支持后不可撤回，已由维护者确认。
 
 > 外部测试更新（2026-11-25）。App 0.2.2/build81 已经维护者确认通过 SE3 内测。使用同一 Production 构建提交外部 TestFlight 审核，Apple 状态为 `WAITING_FOR_BETA_REVIEW`，批准后自动分发。候选标签 `app-v0.2.2-rc-build81` 指向原构建提交 `b1011d0`。审核期间外部组可继续安装 0.2.0/build74。

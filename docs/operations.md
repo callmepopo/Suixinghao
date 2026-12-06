@@ -1,8 +1,8 @@
 # 运行、日常测试与回退
 
-## App Store 安装（2026-12-02 已核验）
+## App Store 安装（2026-12-06 已核验）
 
-App 0.1.14/build71 已正式上架，可通过[App Store 下载](https://apps.apple.com/us/app/id6820851330)安装；App 0.2.2/build81（支持iPad）已于 2026-12-02 提交正式审核，通过后自动发布。需自建兼容 NAS 服务，准备模块和 SIM 卡，并在 App 填写服务地址和独立 App Key。测试渠道与发布状态见[发布流程](releasing.md)。
+App 0.2.2/build81（支持 iPhone 与 iPad）已正式上架，可通过[App Store 下载](https://apps.apple.com/us/app/id6820851330)安装。需自建兼容 NAS 服务，准备模块和 SIM 卡，并在 App 填写服务地址和独立 App Key。测试渠道与发布状态见[发布流程](releasing.md)。
 
 
 安装和参数的唯一通用说明在 [Unraid部署](../deploy/unraid/README.md)，接口以 [API](API.md) 为准。
