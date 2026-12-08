@@ -99,7 +99,7 @@ SXH_DEVELOPMENT_TEAM=YOUR_TEAM_ID SXH_ALLOW_PROVISIONING_UPDATES=1 ./scripts/arc
 
 短信会话列表左滑「删除会话」，会话内单条左滑「删除」，确认后删除服务器历史并刷新，其他设备同步。整会话包含未加载的旧短信。新建和回复短信均可按原号码发送给 `106` 平台号。会话内回复也支持 3～20 位数字号码及可选的前导 `+`。送达取决于运营商及接收方。
 
-设置页的电话授权、短信提醒入口和通讯录权限集中在最底部的「权限与提醒」。当前状态将 App 版本和服务端版本放在最前面，「服务 → 手机」一行合并显示可达性和往返耗时。连接历史依次展示模块蜂窝网络、模块 → 服务、服务 → 手机。断开保留本机钥匙串里的连接配置并暂停自动恢复，点击「连接并验证」即可重连。
+设置页的电话授权、短信提醒入口、「通知中显示验证码」开关和通讯录权限集中在最底部的「权限与提醒」。当前状态将 App 版本和服务端版本放在最前面，「服务 → 手机」一行合并显示可达性和往返耗时。连接历史依次展示模块蜂窝网络、模块 → 服务、服务 → 手机。断开保留本机钥匙串里的连接配置并暂停自动恢复，点击「连接并验证」即可重连。
 
 ### 0.1.4 拨号页
 
@@ -164,3 +164,12 @@ build66：build65延迟弹出后确认框仍自动消失，整会话删除确认
 build68：通话页人名改为整号比对（`DialerInput.sameNumber`，与来电识别同一规则），修复build67拨打10086时显示号码以10086结尾的联系人。
 
 build70／71：矮屏（可用高度<600pt，如SE3）收紧状态行、号码行、匹配行、提示行与间距，按键约62pt；去掉在线常驻提示。build71为同代码Production构建，SE3内部TestFlight通过，已提交外部Beta审核。
+
+## 通知服务扩展（App 0.2.3 起）
+
+工程有两个 target：`Suixinghao`（App）和 `SuixinghaoNotificationService`（通知服务扩展，Bundle ID `com.junpo.suixinghao.NotificationService`，随 App 打包在 `PlugIns/`）。两者共用 `Shared/` 目录：钥匙串读取（`SharedConnection.swift`）、验证码识别（`VerificationCode.swift`）和通知预览规则（`SMSCodePreview.swift`）。
+
+- 扩展与 App 声明同一个钥匙串访问组 `$(AppIdentifierPrefix)com.junpo.suixinghao`，即 App 原有的默认组，已保存的地址和 Key 不需要迁移。新版签名前须在 Apple 账号侧为扩展注册 App ID 并生成对应描述文件。
+- 推送带 `mutable-content` 时，扩展用本机 App Key 读取用户服务的最新会话（单次请求 8 秒），识别到 10 分钟内的验证码就把通知改为「验证码 123456」，并把验证码放进通知的 `userInfo`；点按通知后 App 复制到本机剪贴板，5 分钟失效。任何失败都保留原通知。
+- 离线检查：`scripts/notification-service-check.swift` 替换钥匙串、开关和网络，覆盖成功、跳过和失败兜底。模拟器的 `simctl push` 不会调用通知服务扩展，改写和点按复制须用真机开发包验证。
+

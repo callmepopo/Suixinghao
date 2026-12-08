@@ -103,6 +103,12 @@ func (p inspectSMSAlertTransport) RoundTrip(r *http.Request) (*http.Response, er
 		!strings.Contains(string(data), "收到新短信") {
 		p.t.Error("SMS notification payload privacy")
 	}
+	var payload struct {
+		APS map[string]any `json:"aps"`
+	}
+	if json.Unmarshal(data, &payload) != nil || payload.APS["mutable-content"] != float64(1) || len(payload.APS) != 3 {
+		p.t.Error("SMS notification must allow the App extension to show a local code preview")
+	}
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("")), Header: make(http.Header)}, nil
 }
 

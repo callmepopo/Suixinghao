@@ -68,6 +68,8 @@ struct SMSContact: Decodable, Identifiable {
     let last_content: String
     let last_timestamp: String
     let unread_count: Int
+    /// 会话最新一条短信的 ID；“全部已读”只标到这条为止，之后新到的仍未读。
+    var last_sms_id: Int? = nil
     var id: String { "\(iccid ?? imsi ?? device_id ?? "")|\(peer)" }
 }
 struct SMSMessage: Decodable, Identifiable {
@@ -132,8 +134,12 @@ final class API: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         }
         return data
     }
-    func delete(_ base: URL, path: String, token: String) async throws {
+    func delete(_ base: URL, path: String, token: String, timeout: TimeInterval = 20) async throws {
+        #if DEBUG
+        if let testRequest { _ = try await testRequest(path, nil); return }
+        #endif
         var request = URLRequest(url: Self.requestURL(base, path: path, query: []))
+        request.timeoutInterval = timeout
         request.httpMethod = "DELETE"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (_, response) = try await session.data(for: request)

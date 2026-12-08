@@ -35,8 +35,14 @@ final class AppModel {
     private var recoveryGeneration = UUID()
     private var networkSignature: String?
     private var networkAvailable = true
-    private var authenticationRejected = false
+    private(set) var authenticationRejected = false
     private var loggingOut = false
+    /// 连续连不上服务的起点；成功、断开、进后台或手机断网时清空。
+    private var unreachableSince: Date?
+    /// 连续连不上约 5 分钟，提示“服务可能离线”，仍继续自动重试。
+    var serviceLikelyOffline = false
+    @ObservationIgnored private var logoutCleanup: Task<Void, Never>?
+    @ObservationIgnored private var logoutCleanupID = UUID()
     private var pendingHangupID: String?
     private var nextDiagnostics = Date.distantPast
     var status: CallStatus?
@@ -68,6 +74,10 @@ final class AppModel {
     var callerDisplayName: String?
     private(set) var callHistory: [CallRecord] = []
     var unreadMissedCallCount: Int { callHistory.count(where: \.isUnreadMissedIncoming) }
+    /// 短信页数字小标：服务端返回的各会话未读数之和（演示数据不计）。
+    var unreadSMSCount: Int { demo ? 0 : contacts.reduce(0) { $0 + max(0, $1.unread_count) } }
+    var markingAllSMSRead = false
+    @ObservationIgnored private var lastQuietContentReload = Date.distantPast
     #if DEBUG && targetEnvironment(simulator)
     private let previewCallHistory = ProcessInfo.processInfo.arguments.contains("--preview-call-history")
     #endif
@@ -115,9 +125,12 @@ final class AppModel {
         guard connected, statusFresh, !demo, status?.available == true, status?.hasCall != true else { return nil }
         return diagnostics?.idleWarning
     }
+    /// 已连接，或保存过连接、正在自动恢复时，都可以手动断开（鉴权失效时改为重新填写 Key）。
+    var canDisconnect: Bool { connected || (!demo && !manuallyDisconnected && !authenticationRejected) }
     var connectionTitle: String {
         if manuallyDisconnected { return "已断开" }
         if demo { return "演示模式" }
+        if serviceLikelyOffline && !(connected && statusFresh) { return "服务暂时连不上（NAS 可能离线）" }
         if restoringConnection { return "正在恢复连接" }
         if connected && statusFresh { return "已连接 · \(status?.title ?? "待机")" }
         return "连接待恢复"
@@ -190,9 +203,17 @@ final class AppModel {
             notice = error.localizedDescription
         }
     }
-    func connect(address: String, key: String) async {
+    /// userInitiated：设置页“连接并验证”。失败一律弹出原因，不再转圈后无提示。
+    func connect(address: String, key: String, userInitiated: Bool = false) async {
+        if userInitiated, let cleanup = logoutCleanup {
+            // 刚断开时，等后台注销请求结束（最多几秒），避免迟到的注销删掉新登记。
+            restoringConnection = true
+            await cleanup.value
+            restoringConnection = false
+        }
         manuallyDisconnected = false
         authenticationRejected = false
+        var failure: Error?
         // All startup / PushKit / answer callers await the same critical recovery.
         do {
             try await connectionOperation.run(timeout: 10_000_000_000, onFailure: { error in
@@ -258,13 +279,32 @@ final class AppModel {
                     await self.enableSMSNotifications()
                 }
             }
-        } catch { /* The shared operation reports failure once for all waiters. */ }
+        } catch { failure = error /* The shared operation reports failure once for all waiters. */ }
+        guard userInitiated, !connected, let failure else { return }
+        // 失败期间被手动断开，以断开为准，不再弹提示。
+        if manuallyDisconnected || loggingOut { return }
+        // 之前是“已断开”的，失败后仍保持已断开，不进入自动重试。
+        if demo, ConnectionStore.load()?.disconnected == true { manuallyDisconnected = true }
+        if authenticationRejected { return } // 鉴权失败已在 onFailure 中提示。
+        if failure is CancellationError {
+            notice = "连接被中断（可能是网络切换），请再点一次“连接并验证”。"
+        } else if let apiError = failure as? APIError {
+            notice = apiError.message
+        } else {
+            notice = "连接失败：暂时连不上电话服务，请检查服务地址、NAS 是否在线和手机网络后重试。"
+        }
     }
     func startup() async {
         guard !startupStarted else { return }
         startupStarted = true
         #if DEBUG
         #if targetEnvironment(simulator)
+        // Local simulator fixture: preload a loopback mock service (never a real address).
+        if let seed = ProcessInfo.processInfo.environment["SXH_SEED_CONNECTION"]?.split(separator: "|"), seed.count == 2,
+           let url = URL(string: String(seed[0])), url.host == "127.0.0.1" {
+            try? ConnectionStore.save(.init(address: url.absoluteString, key: String(seed[1])))
+            demo = false; manuallyDisconnected = false; restoringConnection = true
+        }
         if previewCallHistory {
             let now = Date()
             callHistory = [
@@ -423,6 +463,67 @@ final class AppModel {
         scheduleRecovery(immediate: true); await recoveryTask?.value
         checks["authentication_failure_stops_retry"] = authenticationRejected && !connected && recoveryTask == nil
         authenticationRejected = false
+        // NAS 不通时的手动断开（模拟接口）：NAS 不回应时请求一直挂着，直到被取消。
+        let savedBefore = ConnectionStore.load()
+        let fixtureAddress = "https://example.invalid"
+        let fixtureKey = "hdk_" + String(repeating: "0", count: 64)
+        var fixtureSaveError = ""
+        do { try ConnectionStore.save(.init(address: fixtureAddress, key: fixtureKey)) } catch { fixtureSaveError = String((error as? APIError)?.statusCode ?? -1) }
+        results["fixture_keychain"] = ConnectionStore.load() != nil ? "ok" : "unavailable:" + fixtureSaveError
+        manuallyDisconnected = false; connected = false; demo = false; base = nil; voiceToken = ""; statusFresh = false
+        var hungRequests = 0
+        api.testRequest = { _, _ in
+            hungRequests += 1
+            try await Task.sleep(nanoseconds: 30_000_000_000)
+            throw URLError(.timedOut)
+        }
+        scheduleRecovery(immediate: true)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        results["recovering_detail"] = "restoring=\(restoringConnection) canDisconnect=\(canDisconnect) requests=\(hungRequests)"
+        checks["unreachable_recovery_offers_disconnect"] = restoringConnection && canDisconnect && hungRequests >= 1
+        var started = Date()
+        await logout()
+        let requestsAtDisconnect = hungRequests
+        checks["disconnect_during_recovery_is_immediate"] = Date().timeIntervalSince(started) < 1 && manuallyDisconnected && !restoringConnection
+            && recoveryTask == nil && !canDisconnect && connectionTitle == "已断开"
+            && ConnectionStore.load()?.disconnected == true && ConnectionStore.load()?.address == fixtureAddress
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        checks["disconnect_stops_retry"] = hungRequests == requestsAtDisconnect && !restoringConnection && recoveryTask == nil
+        try? ConnectionStore.save(.init(address: fixtureAddress, key: fixtureKey))
+        manuallyDisconnected = false; demo = false; connected = true; statusFresh = false
+        base = URL(string: fixtureAddress)!; smsToken = fixtureKey; voiceToken = "local-test"; voiceExpires = .distantFuture
+        var cleanupPaths: [String] = []
+        api.testRequest = { path, _ in
+            cleanupPaths.append(path)
+            try await Task.sleep(nanoseconds: 30_000_000_000)
+            throw URLError(.timedOut)
+        }
+        started = Date()
+        await logout()
+        checks["connected_disconnect_shows_immediately"] = Date().timeIntervalSince(started) < 1 && !connected && manuallyDisconnected && connectionTitle == "已断开"
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        checks["disconnect_unregisters_in_background"] = Set(cleanupPaths) == ["voice-test/app/voip-token", "voice-test/app/sms-push-token", "voice-test/logout"] && logoutCleanup != nil
+        var sessionAfterCleanup = false
+        api.testRequest = { [weak self] path, _ in
+            if path == "voice-test/app/session" { sessionAfterCleanup = self?.logoutCleanup == nil }
+            throw URLError(.cannotConnectToHost)
+        }
+        notice = nil; started = Date()
+        await connect(address: fixtureAddress, key: fixtureKey, userInitiated: true)
+        let waited = Date().timeIntervalSince(started)
+        results["reconnect_detail"] = "afterCleanup=\(sessionAfterCleanup) notice=\(notice != nil) connected=\(connected) manual=\(manuallyDisconnected) restoring=\(restoringConnection) recovery=\(recoveryTask != nil)"
+        results["reconnect_wait_seconds"] = (waited * 10).rounded() / 10
+        checks["reconnect_waits_for_unregister_then_reports_failure"] = sessionAfterCleanup && waited >= 4 && waited < 7 && notice != nil
+            && !connected && manuallyDisconnected && !restoringConnection && recoveryTask == nil
+        manuallyDisconnected = false; demo = false; notice = nil
+        unreachableSince = Date().addingTimeInterval(-ConnectionRecovery.offlineHintAfter - 1)
+        noteUnreachable()
+        checks["long_outage_shows_offline_hint"] = serviceLikelyOffline && connectionTitle.contains("NAS 可能离线")
+        applyStatus(view("idle", nil))
+        checks["recovered_status_clears_offline_hint"] = !serviceLikelyOffline && unreachableSince == nil
+        if let savedBefore { try? ConnectionStore.save(savedBefore) } else { try? ConnectionStore.clear() }
+        manuallyDisconnected = savedBefore?.disconnected == true
+        smsToken = ""; notice = nil
         connected = false; demo = true; api.testRequest = nil; base = nil; voiceToken = ""
         status = nil; notice = nil; statusFresh = false
         if let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
@@ -795,6 +896,7 @@ final class AppModel {
         }
     }
     private func applyStatus(_ value: CallStatus) {
+        clearUnreachable()
         if isForeground || canRunCallInBackground { telemetry.resume(); telemetry.success() }
         let previous = status
         status = value; statusFresh = true
@@ -901,11 +1003,11 @@ final class AppModel {
         if value {
             scheduleRecovery(immediate: true)
             if !connected { await restore() }
-            else { try? await readStatus() }
+            else { try? await readStatus(); reloadContentQuietly() }
             startPolling()
             scheduleHistoryUpload()
         } else {
-            if !canRunCallInBackground { recoveryTask?.cancel(); recoveryTask = nil; recoveryGeneration = UUID() }
+            if !canRunCallInBackground { recoveryTask?.cancel(); recoveryTask = nil; recoveryGeneration = UUID(); clearUnreachable() }
             pollTask?.cancel(); pollTask = nil
             if canRunCallInBackground { startPolling() }
             else if mediaConnected || ownedCallID != nil { await endCall(reason: "通话尚未建立，已释放声音通道。请回到 App 重试。") }
@@ -919,6 +1021,7 @@ final class AppModel {
         if !available {
             statusFresh = false
             connectionMessage = "手机暂无网络，网络恢复后自动连接。"
+            clearUnreachable()
             recoveryTask?.cancel(); recoveryTask = nil; recoveryGeneration = UUID()
             statusOperation.cancel(); connectionOperation.cancel()
             return
@@ -940,6 +1043,16 @@ final class AppModel {
             connectionMessage = "手机到服务请求失败，正在自动重试。"
         }
     }
+    private func noteUnreachable(now: Date = Date()) {
+        guard !authenticationRejected, !manuallyDisconnected else { return }
+        let since = unreachableSince ?? now
+        unreachableSince = since
+        if now.timeIntervalSince(since) >= ConnectionRecovery.offlineHintAfter {
+            serviceLikelyOffline = true
+            connectionMessage = "服务暂时连不上（NAS 可能离线），仍在自动重试；可在设置中断开。"
+        }
+    }
+    private func clearUnreachable() { unreachableSince = nil; serviceLikelyOffline = false }
     private func scheduleRecovery(immediate: Bool = false) {
         guard !manuallyDisconnected, !demo, !loggingOut, !authenticationRejected, networkAvailable, isForeground || canRunCallInBackground,
               connected || ConnectionStore.load() != nil else { return }
@@ -965,6 +1078,7 @@ final class AppModel {
                     self.handleConnectionFailure(error)
                 }
                 failures += 1
+                self.noteUnreachable()
                 if self.mediaConnected && failures >= 3 { await self.endCall(reason: "服务连接中断，本次通话已结束，请重新拨打。") }
                 guard !self.authenticationRejected else { return }
                 do { try await Task.sleep(nanoseconds: ConnectionRecovery.delay(afterFailures: failures)) } catch { return }
@@ -1407,8 +1521,28 @@ final class AppModel {
             let old = contacts[index]
             contacts[index] = SMSContact(peer: old.peer, iccid: old.iccid, imsi: old.imsi,
                                          device_id: old.device_id, last_content: old.last_content,
-                                         last_timestamp: old.last_timestamp, unread_count: unread)
+                                         last_timestamp: old.last_timestamp, unread_count: unread,
+                                         last_sms_id: old.last_sms_id)
         }
+    }
+    /// 全部已读：逐个会话标到列表里的最新短信为止；之后新到的短信仍是未读。
+    func markAllSMSRead() async {
+        guard !demo, connected, !markingAllSMSRead else { return }
+        markingAllSMSRead = true
+        defer { markingAllSMSRead = false }
+        var failed = 0
+        for contact in contacts where contact.unread_count > 0 {
+            guard let through = contact.last_sms_id, through > 0 else { failed += 1; continue }
+            do { try await markRead(contact, throughID: through) } catch { failed += 1 }
+        }
+        if failed > 0 { notice = "有 \(failed) 个会话未能标为已读，请下拉刷新后重试。" }
+    }
+    /// 回到前台时静默刷新会话列表，让未读小标跟上；最多 15 秒一次。
+    private func reloadContentQuietly() {
+        guard connected, !demo, Date().timeIntervalSince(lastQuietContentReload) >= 15 else { return }
+        lastQuietContentReload = Date()
+        // 静默刷新失败不打扰用户，下次回前台或下拉时再试。
+        Task { [weak self] in try? await self?.reloadContent() }
     }
     func deleteSMS(contact: SMSContact, messageID: Int? = nil) async throws {
         guard !demo, let base, connected else { throw APIError(message: "请先连接服务。") }
@@ -1441,17 +1575,18 @@ final class AppModel {
         }
         return success
     }
+    /// 手动断开：本机立即切到“已断开”并停止一切重试；通知服务注销放到后台限时完成。
+    /// 自动恢复中（NAS 不通）也可断开，地址和 Key 保留。
     func logout() async {
-        guard !busy, !callBusy, !restoringConnection else { return }
+        guard !busy, !callBusy else { return }
         if var saved = ConnectionStore.load() {
             saved.disconnected = true
             do { try ConnectionStore.save(saved) } catch { notice = error.localizedDescription; return }
         }
         manuallyDisconnected = true
         loggingOut = true
-        telemetry.suspend(reason: "logout"); historyUploadTask?.cancel()
         defer { loggingOut = false }
-        busy = true
+        telemetry.suspend(reason: "logout"); historyUploadTask?.cancel()
         recoveryTask?.cancel(); recoveryTask = nil; recoveryGeneration = UUID()
         hangupTask?.cancel(); hangupTask = nil; pendingHangupID = nil; hangupMessage = nil
         diagnosticsTask?.cancel(); diagnosticsTask = nil; diagnostics = nil
@@ -1459,18 +1594,45 @@ final class AppModel {
         connectionOperation.cancel(); statusOperation.cancel(); sessionOperation.cancel()
         pollTask?.cancel(); pollTask = nil
         epoch = UUID()
-        await endCall()
-        if let base { try? await api.delete(base, path: "voice-test/app/voip-token", token: smsToken) }
-        if let base { try? await api.delete(base, path: "voice-test/app/sms-push-token", token: smsToken) }
+        restoringConnection = false
+        clearUnreachable()
+        // Capture what the server cleanup needs before local state is cleared.
+        let cleanupBase = base, appKey = smsToken, voiceKey = voiceToken, callID = ownedCallID
+        releaseMedia()
         telemetry.disconnect()
         connectionHistory = nil; localConnectionSummary = nil; localConnectionEvents = []; pendingConnectionEvents = 0
         currentObservationSeconds = nil; pushSetup = nil
         pushSetupMessage = "连接服务后可查看"; voipRegistrationState = "尚未连接，未登记"
-        if let base, !voiceToken.isEmpty { _ = try? await api.request(base, path: "voice-test/logout", token: voiceToken, body: [:]) }
         smsToken = ""; voiceToken = ""; base = nil; voiceExpires = .distantPast
         contacts = []; devices = []; status = nil; connected = false; demo = true; endpoint = ""; statusFresh = false
         callHistory = []
         connectionMessage = "已断开，地址和 Key 已保留，点击连接并验证即可恢复。"
-        busy = false
+        guard let cleanupBase else { return }
+        let api = self.api
+        let previous = logoutCleanup
+        let cleanupID = UUID(); logoutCleanupID = cleanupID
+        logoutCleanup = Task { @MainActor [weak self] in
+            await previous?.value
+            await Self.withDeadline(ConnectionRecovery.logoutCleanupDeadline) {
+                let timeout = ConnectionRecovery.logoutRequestTimeout
+                if let callID {
+                    _ = try? await api.request(cleanupBase, path: "voice-test/phone", token: voiceKey, body: ["action": "hangup", "call_id": callID], timeout: timeout)
+                }
+                async let voip: Void? = try? api.delete(cleanupBase, path: "voice-test/app/voip-token", token: appKey, timeout: timeout)
+                async let sms: Void? = try? api.delete(cleanupBase, path: "voice-test/app/sms-push-token", token: appKey, timeout: timeout)
+                async let session: Data? = voiceKey.isEmpty ? nil : try? api.request(cleanupBase, path: "voice-test/logout", token: voiceKey, body: [:], timeout: timeout)
+                _ = await (voip, sms, session)
+            }
+            if self?.logoutCleanupID == cleanupID { self?.logoutCleanup = nil }
+        }
+    }
+    /// Runs best-effort work and cancels whatever is still pending at the deadline.
+    private static func withDeadline(_ seconds: TimeInterval, _ work: @escaping @MainActor () async -> Void) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in await work() }
+            group.addTask { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+            await group.next()
+            group.cancelAll()
+        }
     }
 }

@@ -2,35 +2,13 @@ import Foundation
 import Security
 import CryptoKit
 
-struct SavedConnection: Codable {
-    let address: String
-    let key: String
-    var disconnected: Bool? = nil
-    var shouldAutoRestore: Bool { disconnected != true }
-}
 enum ConnectionStore {
-    private static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "Suixinghao.AppConnection",
-         kSecAttrAccount as String: "current-server"]
-    }
+    private static var query: [String: Any] { SharedKeychain.connectionQuery }
     static func save(_ connection: SavedConnection) throws {
-        let data = try JSONEncoder().encode(connection)
-        let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
-        }
+        let status = SharedKeychain.write(try JSONEncoder().encode(connection), account: "current-server")
         guard status == errSecSuccess else { throw APIError(message: "无法安全保存连接信息，请重新连接。", statusCode: Int(status)) }
     }
-    static func load() -> SavedConnection? {
-        var request = query
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(SavedConnection.self, from: data)
-    }
+    static func load() -> SavedConnection? { SharedKeychain.loadConnection() }
     static func clear() throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw APIError(message: "无法删除已保存的连接。") }

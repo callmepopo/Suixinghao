@@ -17,14 +17,16 @@ xcrun swiftc -module-cache-path .build/checks/module-cache Suixinghao/API.swift 
 .build/checks/reliability-check
 xcrun swiftc -module-cache-path .build/checks/module-cache Suixinghao/ConnectionHistory.swift scripts/history-check.swift -o .build/checks/history-check
 .build/checks/history-check
-xcrun swiftc -D DEBUG -module-cache-path .build/checks/module-cache Suixinghao/API.swift Suixinghao/ConnectionHistory.swift Suixinghao/ConnectionStore.swift scripts/sms-settings-check.swift -o .build/checks/sms-settings-check
+xcrun swiftc -D DEBUG -module-cache-path .build/checks/module-cache Suixinghao/API.swift Suixinghao/ConnectionHistory.swift Suixinghao/ConnectionStore.swift Shared/SharedConnection.swift scripts/sms-settings-check.swift -o .build/checks/sms-settings-check
 .build/checks/sms-settings-check
 xcrun swiftc -module-cache-path .build/checks/module-cache Suixinghao/DialerInput.swift scripts/dialer-input-check.swift -o .build/checks/dialer-input-check
 .build/checks/dialer-input-check
 xcrun swiftc -parse-as-library -module-cache-path .build/checks/module-cache Suixinghao/DialMetrics.swift scripts/dialer-layout-check.swift -o .build/checks/dialer-layout-check
 .build/checks/dialer-layout-check
-xcrun swiftc -module-cache-path .build/checks/module-cache Suixinghao/VerificationCode.swift scripts/verification-code-check.swift -o .build/checks/verification-code-check
+xcrun swiftc -module-cache-path .build/checks/module-cache Shared/VerificationCode.swift Shared/SMSCodePreview.swift scripts/verification-code-check.swift -o .build/checks/verification-code-check
 .build/checks/verification-code-check
+xcrun swiftc -parse-as-library -module-cache-path .build/checks/module-cache NotificationService/NotificationService.swift Shared/SharedConnection.swift Shared/SMSCodePreview.swift Shared/VerificationCode.swift scripts/notification-service-check.swift -o .build/checks/notification-service-check
+.build/checks/notification-service-check
 xcrun swiftc -module-cache-path .build/checks/module-cache Suixinghao/SMSWebLinks.swift scripts/sms-web-links-check.swift -o .build/checks/sms-web-links-check
 .build/checks/sms-web-links-check
 xcrun swiftc -module-cache-path .build/checks/module-cache Suixinghao/IncomingReminderState.swift scripts/reminder-check.swift -o .build/checks/reminder-check

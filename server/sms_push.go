@@ -212,9 +212,13 @@ func (p *apnsProvider) sendSMSAlert(ctx context.Context, device smsPushDevice) (
 	if _, err := hex.DecodeString(device.Token); err != nil {
 		return 0, "", err
 	}
+	// mutable-content lets the App's notification extension fetch the newest SMS
+	// directly from the user's own service and show a one-time code. The payload
+	// itself still carries no SMS content or sender, including through the relay.
 	payload, _ := json.Marshal(map[string]any{"aps": map[string]any{
-		"alert": map[string]string{"title": "随行号", "body": "收到新短信，点开查看"},
-		"sound": "default",
+		"alert":           map[string]string{"title": "随行号", "body": "收到新短信，点开查看"},
+		"sound":           "default",
+		"mutable-content": 1,
 	}})
 	host := "https://api.push.apple.com"
 	if device.Sandbox {

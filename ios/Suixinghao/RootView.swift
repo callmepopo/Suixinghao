@@ -32,6 +32,7 @@ struct RootView: View {
                 MessagesView()
                     .environment(\.horizontalSizeClass, horizontalSizeClass)
             }
+            .badge(model.unreadSMSCount)
             Tab("设置", systemImage: "slider.horizontal.3", value: AppTab.settings) {
                 SettingsView()
                     .environment(\.horizontalSizeClass, horizontalSizeClass)
@@ -150,7 +151,7 @@ struct MessagesView: View {
                             HStack(alignment: .top, spacing: 14) {
                                 Image(systemName: "message.fill").foregroundStyle(.teal).frame(width: 42, height: 42).background(.teal.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
                                 VStack(alignment: .leading, spacing: 6) {
-                                    HStack { Text(contact.peer).font(.headline); Spacer(); if contact.unread_count > 0 { Circle().fill(.teal).frame(width: 8, height: 8) } }
+                                    HStack { Text(contact.peer).font(.headline); Spacer(); if contact.unread_count > 0 { UnreadCount(count: contact.unread_count) } }
                                     Text(contact.last_content).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                                 }
                             }.padding(.vertical, 8)
@@ -162,7 +163,17 @@ struct MessagesView: View {
                     }
                 } footer: { Text("模块 SIM 的短信 · 与 \(DeviceTraits.name) 系统信息独立") }
             }.navigationTitle("短信").refreshable { await model.refresh() }
-                .toolbar { Button { composing = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("新建短信").disabled(model.demo || model.busy) }
+                .toolbar {
+                    if model.unreadSMSCount > 0 {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("全部已读") { Task { await model.markAllSMSRead() } }
+                                .disabled(!model.connected || model.markingAllSMSRead)
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { composing = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("新建短信").disabled(model.demo || model.busy)
+                    }
+                }
                 .sheet(isPresented: $composing) { ComposeView() }
                 #if DEBUG
                 // Synthetic layout fixture: open the first demo thread directly.
@@ -349,22 +360,24 @@ struct SettingsView: View {
     @AppStorage("serverAddress") private var address = ""
     @State private var key = ""
     @State private var contactsPermission = PhoneContacts.permissionDescription
+    @State private var showCodeInNotification = NotificationCodePreference.enabled
     private var phoneServiceReachability: String {
-        guard model.connected, model.statusFresh else { return model.connected ? model.connectionMessage : "未连接" }
+        guard model.connected, model.statusFresh else { return model.canDisconnect ? model.connectionMessage : "未连接" }
         return model.serviceRTT.map { "可达 · \($0) ms" } ?? "可达"
     }
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    if model.connected {
-                        LabeledContent("服务地址", value: model.endpoint).font(.footnote)
+                    if model.canDisconnect {
+                        // 自动恢复中（NAS 不通）也能断开：立即停止重试，地址和 Key 保留。
+                        LabeledContent("服务地址", value: model.connected ? model.endpoint : address).font(.footnote)
                         Button("断开", role: .destructive) { Task { await model.logout() } }
-                            .disabled(model.busy || model.callBusy || model.restoringConnection)
+                            .disabled(model.busy || model.callBusy)
                     } else {
                         TextField("https://服务器:端口", text: $address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("鉴权 Key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button { Task { await model.connect(address: address, key: key) } } label: {
+                        Button { Task { await model.connect(address: address, key: key, userInitiated: true) } } label: {
                             HStack { Text("连接并验证"); Spacer(); if model.busy || model.restoringConnection { ProgressView() } else { Image(systemName: "arrow.right") } }
                         }.disabled(model.busy || model.restoringConnection || key.isEmpty || address.isEmpty)
 
@@ -445,6 +458,12 @@ struct SettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     Button("开启或重试短信提醒") { Task { await model.enableSMSNotifications() } }
                         .disabled(!model.connected)
+                    Toggle("通知中显示验证码", isOn: Binding(get: { showCodeInNotification }, set: { value in
+                        if NotificationCodePreference.set(value) { showCodeInNotification = value }
+                        else { model.notice = "设置未能保存，请稍后重试。" }
+                    }))
+                    Text("收到验证码短信时，本机直接向你的服务读取并在通知里显示验证码；点按通知自动复制，5 分钟后失效。锁屏是否显示内容以系统“通知 › 显示预览”为准。")
+                        .font(.footnote).foregroundStyle(.secondary)
                     LabeledContent("通讯录权限", value: contactsPermission)
                     Button(contactsPermission == "未授权" ? "前往系统设置授权" : "获取或刷新通讯录权限") {
                         Task {
@@ -463,7 +482,7 @@ struct SettingsView: View {
                 .toolbar { NavigationLink("关于") { Form {
                 Section("数据与推送") {
                     Text("通讯录只在本机匹配。电话和短信连接你配置的服务器；录音是否开启由该服务器决定，请在通话前告知参与者。")
-                    Text("系统来电与短信提醒由 Apple 投递。推送中继临时处理设备推送标识和随机来电标识；自动开通另保存登记昵称、随机服务实例、应用验证标识和授权记录，不接收电话音频、号码或短信正文。")
+                    Text("系统来电与短信提醒由 Apple 投递。推送中继临时处理设备推送标识和随机来电标识；自动开通另保存登记昵称、随机服务实例、应用验证标识和授权记录，不接收电话音频、号码或短信正文。通知里的验证码由本机直接从你的服务读取，不经过推送中继和 Apple；显示后由系统通知中心保留，可随时清除。")
                 }
                 .font(.footnote)
                 Section("关于随行号") {
@@ -493,5 +512,18 @@ struct SettingsView: View {
     private func fillSavedConnection() {
         guard !model.connected, let saved = ConnectionStore.load() else { return }
         address = saved.address; key = saved.key
+    }
+}
+
+/// 会话行的未读数字，样式与标签页小标一致。
+struct UnreadCount: View {
+    let count: Int
+    var body: some View {
+        Text(count > 99 ? "99+" : "\(count)")
+            .font(.caption2.bold()).monospacedDigit()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
+            .background(.red, in: Capsule())
+            .accessibilityLabel("\(count) 条未读")
     }
 }

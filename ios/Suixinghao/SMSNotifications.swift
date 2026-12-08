@@ -1,5 +1,6 @@
 import SwiftUI
 import UserNotifications
+import UniformTypeIdentifiers
 import Intents
 
 @MainActor
@@ -7,6 +8,10 @@ final class SMSNotifications: NSObject, UIApplicationDelegate, @preconcurrency I
     weak var model: AppModel? {
         didSet {
             if let token { Task { await model?.smsPushTokenUpdated(token) } }
+            if let pendingCopiedCode {
+                self.pendingCopiedCode = nil
+                model?.notice = Self.copiedMessage(pendingCopiedCode)
+            }
             if pendingOpen {
                 pendingOpen = false
                 model?.openSMSFromNotification = true
@@ -20,6 +25,19 @@ final class SMSNotifications: NSObject, UIApplicationDelegate, @preconcurrency I
     }
     private(set) var token: String?
     private var pendingOpen = false
+    private var pendingCopiedCode: String?
+    /// 复制的验证码只留在本机剪贴板（不经通用剪贴板同步到其他设备），5 分钟后失效。
+    static let copiedCodeLifetime: TimeInterval = 300
+    private static func copiedMessage(_ code: String) -> String {
+        "验证码 \(code) 已复制，5 分钟内可直接粘贴到登录页。"
+    }
+    private func copyCode(from content: UNNotificationContent) {
+        guard let code = content.userInfo[SMSCodePreview.userInfoKey] as? String,
+              code.range(of: "^[0-9]{4,8}$", options: .regularExpression) != nil else { return }
+        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: code]],
+                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(Self.copiedCodeLifetime)])
+        if let model { model.notice = Self.copiedMessage(code) } else { pendingCopiedCode = code }
+    }
     private var pendingCallNumber: String?
 
     private func acceptCallNumber(_ number: String) {
@@ -105,6 +123,7 @@ final class SMSNotifications: NSObject, UIApplicationDelegate, @preconcurrency I
             completionHandler()
             return
         }
+        copyCode(from: response.notification.request.content)
         Task {
             if let model {
                 model.openSMSFromNotification = true

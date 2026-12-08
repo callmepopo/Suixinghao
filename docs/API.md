@@ -130,7 +130,7 @@ message_id可能空；parts_total是分段数，delivery_state是上游提交状
 
 POST `/app/voip-token` / `/app/sms-push-token` JSON `{"token":"<hex-token>","environment":"sandbox"}`；environment只能sandbox/production，成功204。DELETE同路径清除当前Key登记，204。每Key每类型只保留一个手机令牌；两种令牌互不替代，服务不通过网页返回或打印token。
 
-VoIP首次观测新ringing/call_id时发送一次APNs：HTTP/2+ES256，topic为自己的Bundle ID+.voip、push-type=voip、到期0，仅call_id不含号码。普通短信提醒正文固定，不含短信正文或发送者；约10秒读取上游，首次以现有最新短信为基线，仅之后新入站触发。APNs可能延迟/合并；推送失败不阻断网页前台接听。
+VoIP首次观测新ringing/call_id时发送一次APNs：HTTP/2+ES256，topic为自己的Bundle ID+.voip、push-type=voip、到期0，仅call_id不含号码。普通短信提醒正文固定，不含短信正文或发送者；约10秒读取上游，首次以现有最新短信为基线，仅之后新入站触发。服务0.1.17起短信提醒带 `mutable-content: 1`：App 0.2.3 起的通知服务扩展收到后，用本机保存的 App Key 读取用户服务的 `/app/sms/contacts`，在本机把通知改成验证码；推送载荷和中继仍不含短信内容。APNs可能延迟/合并；推送失败不阻断网页前台接听。
 
 当前直接APNs实现适用于 **部署者自行构建并用自己的Apple账号签名的App**。正式商店App使用发布者的推送topic与授权，用户自有Apple Key无法给发布者App直接推送。本项目已提供官方推送relay，用户服务另需配置中继URL和独立后端凭据；开发包Sandbox锁屏已验，Production／TestFlight仍待验证，不能把自配URL/App Key等同正式商店锁屏已验；见 [App Store后续](app-store.md)。
 
