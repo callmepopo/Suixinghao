@@ -389,6 +389,9 @@ struct SettingsView: View {
                     let diagnostics = model.connected ? model.diagnostics : nil
                     LabeledContent("App版本", value: "\(AppVersion.current)（\(AppVersion.build)）")
                     LabeledContent("服务端版本", value: diagnostics?.server_version ?? "—")
+                    if let hint = model.serverUpdateHint {
+                        ServerUpdateHintRow(hint: hint) { model.dismissServerUpdateHint() }
+                    }
                     HStack {
                         Text("状态")
                         Spacer()
@@ -516,6 +519,29 @@ struct SettingsView: View {
 }
 
 /// 会话行的未读数字，样式与标签页小标一致。
+/// 服务端缺本版功能时的一行提示：不弹窗、不阻断，可点“知道了”关闭。
+struct ServerUpdateHintRow: View {
+    let hint: ServerCompatibility.Hint
+    let dismiss: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("服务端有新版本 \(hint.target)", systemImage: "arrow.up.circle.fill")
+                .foregroundStyle(.orange)
+            Text("当前 \(hint.current)。升级后可用：\(hint.features.joined(separator: "；"))。不升级也不影响现有功能。")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 20) {
+                Link("查看升级方法", destination: ServerCompatibility.releaseURL(for: hint.target))
+                Button("知道了", action: dismiss)
+                Spacer(minLength: 0)
+            }
+            .font(.footnote)
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
 struct UnreadCount: View {
     let count: Int
     var body: some View {

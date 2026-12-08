@@ -169,7 +169,14 @@ build70／71：矮屏（可用高度<600pt，如SE3）收紧状态行、号码�
 
 工程有两个 target：`Suixinghao`（App）和 `SuixinghaoNotificationService`（通知服务扩展，Bundle ID `com.junpo.suixinghao.NotificationService`，随 App 打包在 `PlugIns/`）。两者共用 `Shared/` 目录：钥匙串读取（`SharedConnection.swift`）、验证码识别（`VerificationCode.swift`）和通知预览规则（`SMSCodePreview.swift`）。
 
-- 扩展与 App 声明同一个钥匙串访问组 `$(AppIdentifierPrefix)com.junpo.suixinghao`，即 App 原有的默认组，已保存的地址和 Key 不需要迁移。新版签名前须在 Apple 账号侧为扩展注册 App ID 并生成对应描述文件。
+- 扩展与 App 声明同一个钥匙串访问组 `$(AppIdentifierPrefix)com.junpo.suixinghao`，即 App 原有的默认组，已保存的地址和 Key 不需要迁移。开发包可用团队通配开发描述文件；TestFlight／App Store 打包时由 Xcode 自动签名（`SXH_ALLOW_PROVISIONING_UPDATES=1`）按需注册扩展 App ID 与描述文件。
 - 推送带 `mutable-content` 时，扩展用本机 App Key 读取用户服务的最新会话（单次请求 8 秒），识别到 10 分钟内的验证码就把通知改为「验证码 123456」，并把验证码放进通知的 `userInfo`；点按通知后 App 复制到本机剪贴板，5 分钟失效。任何失败都保留原通知。
 - 离线检查：`scripts/notification-service-check.swift` 替换钥匙串、开关和网络，覆盖成功、跳过和失败兜底。模拟器的 `simctl push` 不会调用通知服务扩展，改写和点按复制须用真机开发包验证。
+
+## 服务端版本提示（App 0.2.3/build83 起）
+
+`Suixinghao/ServerCompatibility.swift` 内置本版用到的服务端功能及最低版本，以及已知最新服务端版本 `latest`。连上后用诊断接口的 `server_version` 比对，只有确实缺功能时，设置页「当前状态」显示一行「服务端有新版本」和升级链接（GitHub `server-v<latest>` 发布页），可点「知道了」关闭，同一建议版本不再提示。
+
+- 新服务端增加 App 可见的功能时，在功能表加一行（最低版本＋一句话说明），并把 `latest` 改为新版本。只影响中继、不需要用户升级 NAS 的改动不加；只有自行签名直连 Apple 推送才需要的，标 `directPushOnly`。
+- 外部发布前须先在 GitHub 发布 `server-v<latest>`，否则链接打不开。检查：`scripts/server-compatibility-check.swift`。
 

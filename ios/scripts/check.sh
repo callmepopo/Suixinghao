@@ -25,6 +25,8 @@ xcrun swiftc -parse-as-library -module-cache-path .build/checks/module-cache Sui
 .build/checks/dialer-layout-check
 xcrun swiftc -module-cache-path .build/checks/module-cache Shared/VerificationCode.swift Shared/SMSCodePreview.swift scripts/verification-code-check.swift -o .build/checks/verification-code-check
 .build/checks/verification-code-check
+xcrun swiftc -module-cache-path .build/checks/module-cache Suixinghao/ServerCompatibility.swift Suixinghao/AppSource.swift scripts/server-compatibility-check.swift -o .build/checks/server-compatibility-check
+.build/checks/server-compatibility-check
 xcrun swiftc -parse-as-library -module-cache-path .build/checks/module-cache NotificationService/NotificationService.swift Shared/SharedConnection.swift Shared/SMSCodePreview.swift Shared/VerificationCode.swift scripts/notification-service-check.swift -o .build/checks/notification-service-check
 .build/checks/notification-service-check
 xcrun swiftc -module-cache-path .build/checks/module-cache Suixinghao/SMSWebLinks.swift scripts/sms-web-links-check.swift -o .build/checks/sms-web-links-check

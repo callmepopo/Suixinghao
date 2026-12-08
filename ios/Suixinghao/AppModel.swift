@@ -77,6 +77,19 @@ final class AppModel {
     /// 短信页数字小标：服务端返回的各会话未读数之和（演示数据不计）。
     var unreadSMSCount: Int { demo ? 0 : contacts.reduce(0) { $0 + max(0, $1.unread_count) } }
     var markingAllSMSRead = false
+    /// 设置页“服务端有新版本”：只在这台服务端缺本版功能时出现；同一建议版本点过“知道了”不再显示。
+    var dismissedServerHintTarget = UserDefaults.standard.string(forKey: ServerCompatibility.dismissedKey)
+    var serverUpdateHint: ServerCompatibility.Hint? {
+        guard connected, !demo,
+              let hint = ServerCompatibility.hint(serverVersion: diagnostics?.server_version, directPush: ServerCompatibility.directPush),
+              hint.target != dismissedServerHintTarget else { return nil }
+        return hint
+    }
+    func dismissServerUpdateHint() {
+        guard let hint = serverUpdateHint else { return }
+        UserDefaults.standard.set(hint.target, forKey: ServerCompatibility.dismissedKey)
+        dismissedServerHintTarget = hint.target
+    }
     @ObservationIgnored private var lastQuietContentReload = Date.distantPast
     #if DEBUG && targetEnvironment(simulator)
     private let previewCallHistory = ProcessInfo.processInfo.arguments.contains("--preview-call-history")
