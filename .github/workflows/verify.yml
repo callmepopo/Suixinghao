@@ -30,6 +30,10 @@ jobs:
       - name: Cross-build server
         run: bash server/build.sh --require-clean
   ios:
+    # The app needs Xcode 27 (iOS 27 SDK); GitHub-hosted runners do not have it
+    # yet, so this job runs only on demand. Maintainers run ios/scripts/check.sh
+    # and the simulator build locally before each release.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7

@@ -2,6 +2,7 @@
 """Check public files or the complete Git index, printing paths but never secrets."""
 import argparse
 import fnmatch
+import hashlib
 import re
 import subprocess
 import sys
@@ -10,6 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = {".git", ".build", "__pycache__", "node_modules", ".gocache", ".gotmp"}
 FORBIDDEN_DIRS = {"private", "legacy", "data", "logs", "recordings", "backups", "xcuserdata"}
+# Public certificates that must ship in source, pinned by exact path and SHA-256.
+# Apple App Attestation Root CA: https://www.apple.com/certificateauthority/private/
+PUBLIC_CERTIFICATES = {
+    "server/apple-app-attest-root.pem": "c778d09ac341f7fd9f8f3b19e2b815af6aed4ad4490e1e92c05cb355212a5013",
+}
 FORBIDDEN_SUFFIXES = {".p8", ".p12", ".pfx", ".pem", ".key", ".mobileprovision", ".ipa", ".ko", ".txz", ".wav", ".s16le", ".db", ".apk"}
 FORBIDDEN_NAMES = {"config.yaml", "hideck.yaml", "service.env", "apns.env", "app-keys.json", "voip-tokens.json", "sms-push-tokens.json", "sms-push-cursor.json", "recording.json", "relay-grants.json"}
 PATTERNS = {
@@ -57,6 +63,9 @@ def check(name, data):
         return "symlink requires manual review"
     if any(part in FORBIDDEN_DIRS or part.endswith((".xcarchive", ".dSYM")) for part in path.parts):
         return "private/runtime directory"
+    pinned = PUBLIC_CERTIFICATES.get(path.as_posix())
+    if pinned and hashlib.sha256(data).hexdigest() == pinned:
+        return None
     if path.suffix.lower() in FORBIDDEN_SUFFIXES or path.suffix.lower().startswith(".sqlite"):
         return "private or generated artifact type"
     if path.name in FORBIDDEN_NAMES or path.name == ".env" or path.name.endswith(".env"):
