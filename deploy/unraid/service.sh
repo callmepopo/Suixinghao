@@ -35,7 +35,16 @@ case "${1:-}" in
    if test ! -x "$binary"; then sleep 5;continue;fi
    # Rotation occurs between runs; this is not a live file-size cap.
    if test -f "$base/service.log" && test "$(stat -c %s "$base/service.log")" -gt 5242880; then mv "$base/service.log" "$base/service.log.1";fi
-   "$binary" >> "$base/service.log" 2>&1 & child=$!
+   (
+    # Keep the supervisor lock out of the service and its detached ADB server;
+    # otherwise a later start cannot take the lock after stop.
+    exec 9>&-
+    # Unraid 7.x lacks aplay/arecord; they are commonly added to /usr/local/bin,
+    # which the boot-time PATH may not include.
+    case ":$PATH:" in *:/usr/local/bin:*) ;; *) PATH=/usr/local/bin:$PATH;; esac
+    export PATH
+    exec "$binary"
+   ) >> "$base/service.log" 2>&1 & child=$!
    printf '%s\n' "$child" > "$base/service.pid"
    wait "$child" || true
    if test "$running" = 0; then wait "$child" 2>/dev/null || true;break;fi

@@ -1,6 +1,6 @@
 # 随行号服务 API v1
 
-适用公开版本 202610094。路径保留 `/voice-test/` 以兼容现有客户端；服务根地址示例为 `https://voice.example.org`。本规范描述服务实际契约，示例内容全部合成/占位。配置入口见 [部署](../deploy/unraid/README.md)。
+适用服务端 0.1.17（`server/Version.xcconfig`）。路径保留 `/voice-test/` 以兼容现有客户端；服务根地址示例为 `https://voice.example.org`。本规范描述服务实际契约，示例内容全部合成/占位。配置入口见 [部署](../deploy/unraid/README.md)。
 
 ## 地址、凭据与通用规则
 
@@ -17,7 +17,7 @@ App 只填写 HTTPS 根地址与管理员签发的 App Key，客户端拼接以�
 
 常见状态码：400 参数/格式错误；401 凭据失效或权限凭据类型不符；403 来源拒绝；404 未开放路径/对象不存在；405 方法错误；409 通话所有权、状态或资源冲突；413 请求过大；429 上游限流；502 上游失败/响应不完整；503 凭据或持久化暂不可用。错误可能为空或纯文本，不保证统一 JSON 错误结构；调用方先判断状态码。
 
-`GET /voice-test/health` 无认证，返回 `{"ok":true,"version":"202610094","source_commit":"<git-commit>"}`，source_commit在构建时有值才出现。ok只表明进程可响应，不代表模块在线、SIM就绪或实际声音正常。
+`GET /voice-test/health` 无认证，返回 `{"ok":true,"version":"0.1.17","source_commit":"<git-commit>"}`；version为服务端产品版本（0.1.0起，早期日期编号如202610094已停用），source_commit在构建时有值才出现。ok只表明进程可响应，不代表模块在线、SIM就绪或实际声音正常。
 
 ## 登录、会话与 Key 生命周期
 

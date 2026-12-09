@@ -1,6 +1,6 @@
 # Unraid 部署
 
-这是随行号的通用部署入口，只包含代码、配置示例与第三方获取说明。首次公开整理未在新服务器、硬件或新 iOS 签名身份上重新验收。
+这是随行号的通用部署入口，只包含代码、配置示例与第三方获取说明。维护者在 Unraid 7.4.1 上按本目录脚本运行；其他服务器、模块和网络环境须自行验证。
 
 ## 部署结果
 
@@ -25,7 +25,7 @@
 1. 在可信开发机按 [服务 README](../../server/README.md) 构建 Linux amd64 二进制；只用仓库源码和根版本文件。上传你准备发布的版本及摘要到自己的 Unraid，保留旧版本备份。
 2. 在 Unraid 创建 HiDeck 的 `config/data/logs` 目录，复制 `examples/hideck.yaml.example` 为运行目录的 `config.yaml`，将占位密码换成私有随机密码。不要直接拿示例密码上线。使用 [DockerMan 模板](dockerman/README.md) 或本目录 `docker-compose.yml` 二选一，**固定 `yibaiba/hideck:2.1.23`，不要改成 `latest`，Unraid 提示更新时也不要点**；原因和核对方法见 [README](../../README.md#hideck-必须固定-2123不要跟随上游升级)。
 3. 在 HiDeck 中检查模块在线和短信功能。电话只能复用 HiDeck AT 队列，不同时用额外串口进程。Unraid 7.x 的系统 option 驱动直接识别 `2c7c:0125`，开机即有四个串口，不需要 `bind-dji-at.sh`；该脚本只用于 6.12 历史基线（默认要求内核 `6.1.126-Unraid`）。需要手动补串口绑定时，先检查内核与唯一目标，再设置 `HIDECK_USB_DEVICE` 后执行 `bind-dji-at.sh`；默认 VID/PID 为 `2c7c:0125`，其他身份必须明确设置。该脚本只添加宿主驱动绑定，不转换设备身份。
-4. 按硬件文档获取和核验驱动。把三份模块文件放到 `$VOICE_WEB_DATA_DIR/drivers/module-voice/`；ADB 路径、ADB serial、USB sysfs 设备路径必须来自本机只读检查，填入自己的配置，不能盲目复用他人设备路径。
+4. 按硬件文档获取和核验驱动。把三份模块文件放到 `$VOICE_WEB_DATA_DIR/drivers/module-voice/`；ADB 路径和 ADB serial 必须来自本机只读检查（`adb devices`），填入自己的配置，不能复用他人的值。模块所在 USB 口由 `module-route.sh` 每次按 ADB serial 自动查找，并核对 USB 身份与产品名；重启或换插口后无需改配置。
 5. 将本目录五个 shell 脚本和 `module-voice.SHA256SUMS`、构建好的 `voice-web` 放到自己的自有数据目录。复制 `examples/service.env.example` 为 `service.env`，填写地址、设备 ID、ALSA 设备与路由目标。复制 `examples/recording.json.example` 为 `recording.json`。目录 `0700`，私有 env、JSON 和密钥 `0600`，二进制及 `module-route.sh` 等脚本 `0700`。复制此示例后本次部署的录音配置为关闭；服务代码在文件缺失/损坏时仍回到开启，不能用删除文件停录音。仅在参与通话者明确同意后开启。
 6. 用 `bash /mnt/user/appdata/suixinghao/service.sh start` 启动。默认只绑定回环；检查 `/voice-test/health`，再配置既有 HTTPS 反代、网页认证、Key 签发与撤销。不把无认证的健康成功当作模块/语音验收。需要公网时使用有效证书与可信 DNS，具体基础设施由用户管理。
 7. 自有脚本在磁盘数据目录，以 `bash` 运行；在你确认开机恢复行为后，才向 Unraid `/boot/config/go` 添加 `bash /mnt/user/appdata/suixinghao/service.sh start`。不要覆盖已有 go 文件。Unraid 7.x 的驱动由系统自动加载，但 `aplay`/`arecord` 须在 go 中、启动服务之前补齐；6.12 的串口/声音驱动由对应插件随开机恢复。两者都要另做一次重启验收。
@@ -50,7 +50,8 @@
 | `VOICE_WEB_BINARY` | `$DATA_DIR/voice-web` | 守护启动的二进制 |
 | `VOICE_WEB_ADB` | `/usr/bin/adb` | 实际 ADB 路径 |
 | `VOICE_WEB_ADB_SERIAL` | 必填，无默认 | USB ADB 目标；不上传值 |
-| `VOICE_WEB_MODULE_USB_DEVICE` | 必填，无默认 | 已核验的 `/sys/bus/usb/devices/...` 路径 |
+| `VOICE_WEB_MODULE_USB_ID` | `2c7c:0125` | 模块 USB 身份（厂商:产品），未转换的设备须明确改为实际值 |
+| `VOICE_WEB_MODULE_USB_DEVICE` | 不再需要 | 旧配置项；USB 口改为自动查找，保留不影响运行，与实际插口不同时只打印提示 |
 | `VOICE_WEB_MODULE_ASSETS` | `$DATA_DIR/drivers/module-voice` | 核验后的三个模块资源 |
 
 自有数据文件默认跟随 DATA_DIR，可独立覆盖 `VOICE_WEB_APP_KEYS_FILE`、`VOICE_WEB_RECORDING_FILE`、`VOICE_WEB_CONNECTION_HISTORY_FILE`、`VOICE_WEB_VOIP_TOKENS_FILE`、`VOICE_WEB_SMS_PUSH_TOKENS_FILE`、`VOICE_WEB_SMS_CURSOR_FILE`。APNs 自签构建配置见 `examples/apns-self-build.env.example`，所有私钥示例值为空。

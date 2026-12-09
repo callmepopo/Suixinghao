@@ -32,11 +32,11 @@
 
 ## 获取与校验
 
-1. 宿主先只读记录 `cat /etc/unraid-version` 与 `uname -r`。**Unraid 7.x**：插上模块后用 `lsmod` 确认 `option`、`usb_wwan`、`snd_usb_audio` 已由系统加载，`ls /dev/ttyUSB*` 应有四个串口，`cat /proc/asound/cards` 应有 `Baiwang` 声卡；不要安装 ich777 驱动插件，也不需要 `bind-dji-at.sh`（系统 option 驱动直接识别 `2c7c:0125`）。如果 `command -v aplay arecord` 找不到，自行取得 alsa-utils 的 `aplay`（`arecord` 可为指向它的链接），以及缺失时的 `/usr/share/alsa` 配置。把它们保存在启动盘，由 `/boot/config/go` 在启动电话服务**之前**安装到 `/usr/local/bin`；开机时的 PATH 可能不含该目录，因此在 `service.env` 写入含 `/usr/local/bin` 的 PATH（见示例）。**6.12 历史基线**：确认需要的 `option/usb_wwan` 与 `snd-usb-audio` 是否已具备；从原提供者取得完全同内核包。历史包名称为 `usbserial-20250120-6.1.126-Unraid-1.txz` 与 `sound-20250120-6.1.126-Unraid-1.txz`，包描述均署名 ich777；不把文件名相近或同主版本当兼容证据。
+1. 宿主先只读记录 `cat /etc/unraid-version` 与 `uname -r`。**Unraid 7.x**：插上模块后用 `lsmod` 确认 `option`、`usb_wwan`、`snd_usb_audio` 已由系统加载，`ls /dev/ttyUSB*` 应有四个串口，`cat /proc/asound/cards` 应有 `Baiwang` 声卡；不要安装 ich777 驱动插件，也不需要 `bind-dji-at.sh`（系统 option 驱动直接识别 `2c7c:0125`）。如果 `command -v aplay arecord` 找不到，自行取得 alsa-utils 的 `aplay`（`arecord` 可为指向它的链接），以及缺失时的 `/usr/share/alsa` 配置。把它们保存在启动盘，由 `/boot/config/go` 在启动电话服务**之前**安装到 `/usr/local/bin`；`service.sh` 会自动把该目录加入服务的 PATH。**6.12 历史基线**：确认需要的 `option/usb_wwan` 与 `snd-usb-audio` 是否已具备；从原提供者取得完全同内核包。历史包名称为 `usbserial-20250120-6.1.126-Unraid-1.txz` 与 `sound-20250120-6.1.126-Unraid-1.txz`，包描述均署名 ich777；不把文件名相近或同主版本当兼容证据。
 2. 核对原下载提供的校验和，再查看包清单、静态依赖与 `modinfo` 的 vermagic。MD5 仅用于原包完整性核对，不作为安全签名。先备份现有插件/驱动配置，安装动作由维护者明确授权，不自动 `curl | sh`。
 3. 从 MaVo v0.1.2 原 Release 下载包，在受信任开发机仅解压，不必启动 macOS App。从 `MaVo.app/Contents/Resources/ModuleVoice/` 取得 `qdc507_aprv3.ko`、`qdc507_voice.ko`、`mavo-pcm-bridge.armv7` 和许可证。复制到宿主自己的 MODULE_ASSETS 目录，保留上游许可。
 4. 在 Linux 从资源目录执行 `sha256sum -c /path/to/module-voice.SHA256SUMS`。必须三项全通过；校验文件随本仓库 `deploy/unraid/` 提供。旧随包报告曾描述 `qdc507_afe`，不要用旧名称/旧校验值代替本清单，也不要照旧报告执行硬件命令。
-5. 只读核对 USB product、目标 ADB serial、内核 `3.18.44`、root 已获授权、宿主 ALSA 卡与模块 D4 节点。将确认后的目标配置填自己的 service.env。路由入口只向临时目录加载上述固定资源和恢复临时音频路由；不修改 USB/IMS/APN、不启用 ADB、不刷固件。
+5. 只读核对 USB product、目标 ADB serial（USB 口由路由脚本按 serial 自动查找）、内核 `3.18.44`、root 已获授权、宿主 ALSA 卡与模块 D4 节点。将确认后的目标配置填自己的 service.env。路由入口只向临时目录加载上述固定资源和恢复临时音频路由；不修改 USB/IMS/APN、不启用 ADB、不刷固件。
 6. 初次硬件开通与 USB 身份/ADB/UAC配置是独立高风险准备步骤，当前公共仓库不提供自动写入安装器。需要这些变更时，先 inspect/query完整基线、备份，再逐项授权。严禁刷标准 EG25-G 固件。
 
 GPL 二进制如以后由本项目重新发布，必须同时核实并提供其完整对应源码、修改和构建/安装脚本；只有 COPYING 与旧构建报告不足以完成这项工作。首版通过上游引用获取，保持版权和发布责任清楚。

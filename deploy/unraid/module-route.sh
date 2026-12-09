@@ -6,13 +6,23 @@ base=${VOICE_WEB_DATA_DIR:-/mnt/user/appdata/suixinghao}
 adb=${VOICE_WEB_ADB:-/usr/bin/adb}
 assets=${VOICE_WEB_MODULE_ASSETS:-$base/drivers/module-voice}
 serial=${VOICE_WEB_ADB_SERIAL:-}
-usb=${VOICE_WEB_MODULE_USB_DEVICE:-}
+usb_id=${VOICE_WEB_MODULE_USB_ID:-2c7c:0125}
+usb_root=/sys/bus/usb/devices
 case "${1:-}" in start|stop) ;; *) echo 'Usage: module-route.sh start|stop' >&2;exit 2;; esac
 test -n "$serial" || { echo 'Set VOICE_WEB_ADB_SERIAL for the authorized target' >&2;exit 1; }
-case "$usb" in /sys/bus/usb/devices/*) ;; *) echo 'Set the target USB sysfs device path' >&2;exit 1;; esac
-case "${usb#/sys/bus/usb/devices/}" in ''|*/*|*..*) exit 1;; esac
-test "$(cat "$usb/product")" = Baiwang
-test "$("$adb" -s "$serial" get-devpath | tr -d '\r')" = "usb:${usb##*/}" || { echo 'ADB target does not match USB path' >&2;exit 1; }
+[[ "$usb_id" =~ ^[0-9a-f]{4}:[0-9a-f]{4}$ ]] || { echo 'VOICE_WEB_MODULE_USB_ID must be vvvv:pppp' >&2;exit 1; }
+# The USB port can change after a reboot or a cable move. Resolve the current
+# port from the authorized ADB serial, then verify the physical USB identity.
+devpath=$("$adb" -s "$serial" get-devpath | tr -d '\r')
+case "$devpath" in usb:*) port=${devpath#usb:};; *) echo 'ADB target is not a USB device' >&2;exit 1;; esac
+[[ "$port" =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ ]] || { echo 'Unexpected ADB USB path' >&2;exit 1; }
+usb=$usb_root/$port
+test "$(cat "$usb/idVendor"):$(cat "$usb/idProduct")" = "$usb_id" || { echo 'USB identity does not match VOICE_WEB_MODULE_USB_ID' >&2;exit 1; }
+test "$(cat "$usb/product")" = Baiwang || { echo 'USB product is not Baiwang' >&2;exit 1; }
+legacy=${VOICE_WEB_MODULE_USB_DEVICE:-}
+if test -n "$legacy" && test "$legacy" != "$usb"; then
+ echo "Note: module is now at $usb; VOICE_WEB_MODULE_USB_DEVICE is no longer needed" >&2
+fi
 test "$("$adb" -s "$serial" shell uname -r | tr -d '\r')" = 3.18.44
 test "$("$adb" -s "$serial" shell id -u | tr -d '\r')" = 0
 case "$1" in

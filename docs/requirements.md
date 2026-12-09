@@ -1,6 +1,6 @@
 # 需求与验收
 
-> 发布验收更新（2026-10-28）：App 0.1.13/build63正式审核COMPLETE，商店READY_FOR_SALE／READY_FOR_DISTRIBUTION、可下载。使用既有正式构建；历史功能及真机验收范围不因上架而扩大。
+> 当前商店版本与各版本验收状态以 [README](../README.md) 和 [CHANGELOG](../CHANGELOG.md) 为准；下文带日期的记录只代表当时结果。
 
 
 ## 范围
