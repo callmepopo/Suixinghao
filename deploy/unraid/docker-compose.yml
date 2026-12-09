@@ -1,7 +1,8 @@
 # Alternative to DockerMan. Do not run both methods for the same module.
+# HiDeck is pinned to 2.1.23 by tag and digest. Do not change to latest; see README.
 services:
   hideck:
-    image: yibaiba/hideck:2.1.23
+    image: yibaiba/hideck:2.1.23@sha256:b46adb1b8679cbc884838c99291c679b879c8e3b0dc2e793f4bf1a70f2295663
     container_name: hideck
     network_mode: host
     privileged: true

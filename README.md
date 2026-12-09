@@ -27,17 +27,35 @@
 
 | 部分 | 职责 | 在本仓库中的位置 |
 |---|---|---|
-| [HiDeck](https://github.com/yibaiba/hideck) | 上游设备管理、短信及 AT 指令队列 | 外部依赖，固定参考版本 2.1.23 |
+| [HiDeck](https://github.com/yibaiba/hideck) | 上游设备管理、短信及 AT 指令队列 | 外部依赖，**必须固定 2.1.23**，见下方说明 |
 | Unraid 部署与驱动适配 | 容器、宿主服务、声卡及模块音频运行时 | [deploy/unraid](deploy/unraid/README.md) |
 | 电话/API 服务与测试网页 | App Key、电话控制、音频、短信代理、推送适配；网页验证部署 | [server](server/README.md)，网页源码在 server/web |
 | 随行号 iOS App | 用户手工配置服务，完成日常电话和短信操作 | [ios](ios/README.md) |
 
 网页和 App 共用一套服务、一个模块和一路通话。多把 App Key 代表多个授权客户端，不代表可以同时拨打多路电话。
 
+## HiDeck 必须固定 2.1.23，不要跟随上游升级
+
+随行号服务端只在 **HiDeck 2.1.23** 上验证过。上游更新很快（2026-12 已到 2.1.4x），新版本未经本项目兼容验证，**不能用**。
+
+| 项目 | 固定值 |
+|---|---|
+| 版本 | 2.1.23 |
+| 源码提交 | `97bce3222f8124c3478b7003b69d29e24aede8c0` |
+| 镜像 | `yibaiba/hideck:2.1.23` |
+| 镜像校验值（digest） | `sha256:b46adb1b8679cbc884838c99291c679b879c8e3b0dc2e793f4bf1a70f2295663` |
+
+- 镜像写 `yibaiba/hideck:2.1.23`，**不要写 `latest` 或 `2.1`**。这两个标签会跟着上游移动：容器一旦被更新或重建，就会悄悄换成新版本。
+- Unraid Docker 页面提示 HiDeck 有更新时，**不要点"更新"**，也不要给 HiDeck 开启任何自动更新插件。
+- 原因：服务端用 HiDeck 配置里的 HMAC 设置签发短期后台凭据，短信等接口按 2.1.23 的返回格式透传和解析。上游改动其中任何一项，短信、电话控制或 App 登录都可能失效，而且不会有明显报错。
+- 核对方法：`docker inspect hideck --format '{{index .Config.Labels "org.opencontainers.image.version"}} {{.Config.Image}}'` 应输出 `2.1.23 yibaiba/hideck:2.1.23`。`docker image inspect yibaiba/hideck:2.1.23 --format '{{.RepoDigests}}'` 应包含上表的校验值。
+- 已经用 `latest` 装好的部署：先按上面的方法核对，如果实际仍是 2.1.23，在电话空闲时把模板或 Compose 的镜像改成 `yibaiba/hideck:2.1.23` 再重建即可，镜像相同，不需要重新下载。如果已经变成其他版本，回到 2.1.23 后再核对短信和电话。
+- 将来本项目验证了新的 HiDeck 版本，会在这里和 [硬件与依赖](docs/hardware.md) 同时更新固定值；在此之前请保持 2.1.23。
+
 ## 开始使用
 
-1. 阅读 [硬件与依赖](docs/hardware.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。只有已验证环境可以按本方案使用；驱动包由原来源取得，本仓库不分发固件或驱动二进制。
-2. 按 [Unraid 部署说明](deploy/unraid/README.md) 配置 HiDeck、服务和 HTTPS 反代。模板中的凭据均由部署者自行设置。
+1. 阅读 [硬件与依赖](docs/hardware.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。宿主已验证 **Unraid 7.3.4 / 7.4.1**（使用系统自带驱动），6.12 系列为历史基线。只有已验证环境可以按本方案使用；驱动包由原来源取得，本仓库不分发固件或驱动二进制。
+2. 按 [Unraid 部署说明](deploy/unraid/README.md) 配置 HiDeck（固定 2.1.23）、服务和 HTTPS 反代。模板中的凭据均由部署者自行设置。
 3. 在 `https://voice.example.org/voice-test/` 测试网页电话；通过 `/voice-test/app-access/` 登录并签发一把设备专用 App Key。
 4. 安装发布者提供的官方App（自行签名者参考[iOS构建说明](ios/README.md)），填写根地址 `https://voice.example.org` 和自己的 Key。地址不要包含 `/voice-test/`，也不是 Unraid 管理接口。
 

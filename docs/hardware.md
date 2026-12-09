@@ -6,21 +6,23 @@
 
 | 层 | 历史基线 | 公开首版状态 |
 |---|---|---|
-| 宿主 | Unraid，内核 `6.1.126-Unraid`，Linux amd64 | 脚本沿用此基线；其他内核待适配 |
+| 宿主（当前） | Unraid **7.3.4**（内核 `6.18.58-Unraid`）、**7.4.1**（内核 `6.18.64-Unraid`），Linux amd64 | 已验证：系统自带 option／usb_wwan／usbserial 与 snd-usb-audio，模块开机自动出现四个串口及 USB 声卡。7.3.4 双向通话验收及 30 天 SIM 稳定观察通过；7.4.1 自 2026-12-03 起日常使用，期间多通双向通话正常。需另行补齐 `aplay`／`arecord`，见下方“获取与校验” |
+| 宿主（历史） | Unraid 6.12 系列，内核 `6.1.126-Unraid` | 依赖 ich777 串口及声卡驱动插件和 `bind-dji-at.sh`；不再作为主线验证 |
 | 模块 | DJI 一代 4G / QDC507，USB product `Baiwang` | 仅此目标；USB 身份可能为 `2ca3:4006` 或已转换的 `2c7c:0125`，先读回 |
 | 串口 | option、usb_wwan、usbserial，HiDeck AT 队列 | 禁止两个工具同时占用 AT |
 | 模块内部 | Linux `3.18.44`、已授权 root USB ADB、UAC | 路由脚本严格核对；不自动开放 ADB或改配置 |
 | 声音 | 宿主 USB Audio / ALSA，8 kHz S16_LE 单声道 | 单模块、单通话、单音频连接 |
 | 运营商 | 既有国内 SIM 测试环境 | 用户需验证当地 SIM/VoLTE/接续，格式校验不是可接通证明 |
-| 其他模块 / Unraid 内核 / Linux 平台 | 未建立兼容清单 | 不支持一键安装或通用驱动承诺 |
+| 其他模块 / 其他 Unraid 版本 / Linux 平台 | 未建立兼容清单 | 不支持一键安装或通用驱动承诺；Unraid 7.x 其他小版本大概率可用，但未逐一验证 |
 
 ## 依赖与取得方式
 
 | 依赖 | 原来源 | 许可边界 | 本仓库处理 |
 |---|---|---|---|
-| HiDeck 2.1.23，提交 `97bce3222f8124c3478b7003b69d29e24aede8c0` | [yibaiba/hideck](https://github.com/yibaiba/hideck/tree/97bce3222f8124c3478b7003b69d29e24aede8c0) | PolyForm Noncommercial 1.0.0；非商业限制 | 只引用，不打包源码/镜像；固定镜像 tag `2.1.23` |
-| 宿主串口驱动 | [ich777 Unraid 驱动构建项目](https://github.com/ich777/unraid_kernel) | Linux 驱动遵循对应许可；包署名 ich777 | 不分发；按实际内核向原提供者获取或自行构建 |
-| 宿主声音驱动 | [ich777 Sound Driver](https://github.com/ich777/unraid-sound-driver) | 以其插件及 Linux 模块许可为准 | 用户安装原插件，核对内核 |
+| HiDeck **2.1.23（必须固定）**，提交 `97bce3222f8124c3478b7003b69d29e24aede8c0`，镜像 `yibaiba/hideck:2.1.23`，digest `sha256:b46adb1b8679cbc884838c99291c679b879c8e3b0dc2e793f4bf1a70f2295663` | [yibaiba/hideck](https://github.com/yibaiba/hideck/tree/97bce3222f8124c3478b7003b69d29e24aede8c0) | PolyForm Noncommercial 1.0.0；非商业限制 | 只引用，不打包源码/镜像；禁止使用 `latest`／`2.1` 或点 Unraid“更新”，原因与核对方法见 [README](../README.md#hideck-必须固定-2123不要跟随上游升级) |
+| 宿主串口驱动 | Unraid 7.x 内核自带 option／usb_wwan；6.12 历史基线用 [ich777 Unraid 驱动构建项目](https://github.com/ich777/unraid_kernel) | Linux 驱动遵循对应许可 | 7.x 无需安装；6.12 不分发，按实际内核向原提供者获取 |
+| 宿主声音驱动 | Unraid 7.x 内核自带 snd-usb-audio；6.12 历史基线用 [ich777 Sound Driver](https://github.com/ich777/unraid-sound-driver) | 以 Linux 模块及插件许可为准 | 7.x 无需安装；6.12 用户安装原插件，核对内核 |
+| `aplay`／`arecord` | [alsa-utils](https://github.com/alsa-project/alsa-utils) | GPL-2.0 | Unraid 7.x 自带 libasound 但不带这两个程序；用户自行取得与系统 glibc 兼容的 alsa-utils，不由本仓库分发 |
 | 模块语音资源 | [MaVo v0.1.2](https://github.com/moluncn/mavo/releases/tag/v0.1.2) | 用户态 bridge MIT；两个内核模块 GPL-2.0 | 只说明提取位置与 SHA-256，不分发二进制 |
 | 模块内核来源 | [quectel_eg25_kernel](https://github.com/the-modem-distro/quectel_eg25_kernel/tree/82ed00908b3e8efc3ff0de27d2b5a7c0524ecd7f) | GPL-2.0 | 引用来源；不是标准 EG25 固件烧录步骤 |
 | ADB | [Android SDK Platform Tools](https://developer.android.com/tools/releases/platform-tools) | 原下载条款 | 安装适合 Linux amd64 的原工具，不上传工具包 |
@@ -30,7 +32,7 @@
 
 ## 获取与校验
 
-1. 宿主先只读记录 `uname -r`，确认需要的 `option/usb_wwan` 与 `snd-usb-audio` 是否已具备；从原提供者取得完全同内核包。历史包名称为 `usbserial-20250120-6.1.126-Unraid-1.txz` 与 `sound-20250120-6.1.126-Unraid-1.txz`，包描述均署名 ich777；不把文件名相近或同主版本当兼容证据。
+1. 宿主先只读记录 `cat /etc/unraid-version` 与 `uname -r`。**Unraid 7.x**：插上模块后用 `lsmod` 确认 `option`、`usb_wwan`、`snd_usb_audio` 已由系统加载，`ls /dev/ttyUSB*` 应有四个串口，`cat /proc/asound/cards` 应有 `Baiwang` 声卡；不要安装 ich777 驱动插件，也不需要 `bind-dji-at.sh`（系统 option 驱动直接识别 `2c7c:0125`）。如果 `command -v aplay arecord` 找不到，自行取得 alsa-utils 的 `aplay`（`arecord` 可为指向它的链接），以及缺失时的 `/usr/share/alsa` 配置。把它们保存在启动盘，由 `/boot/config/go` 在启动电话服务**之前**安装到 `/usr/local/bin`；开机时的 PATH 可能不含该目录，因此在 `service.env` 写入含 `/usr/local/bin` 的 PATH（见示例）。**6.12 历史基线**：确认需要的 `option/usb_wwan` 与 `snd-usb-audio` 是否已具备；从原提供者取得完全同内核包。历史包名称为 `usbserial-20250120-6.1.126-Unraid-1.txz` 与 `sound-20250120-6.1.126-Unraid-1.txz`，包描述均署名 ich777；不把文件名相近或同主版本当兼容证据。
 2. 核对原下载提供的校验和，再查看包清单、静态依赖与 `modinfo` 的 vermagic。MD5 仅用于原包完整性核对，不作为安全签名。先备份现有插件/驱动配置，安装动作由维护者明确授权，不自动 `curl | sh`。
 3. 从 MaVo v0.1.2 原 Release 下载包，在受信任开发机仅解压，不必启动 macOS App。从 `MaVo.app/Contents/Resources/ModuleVoice/` 取得 `qdc507_aprv3.ko`、`qdc507_voice.ko`、`mavo-pcm-bridge.armv7` 和许可证。复制到宿主自己的 MODULE_ASSETS 目录，保留上游许可。
 4. 在 Linux 从资源目录执行 `sha256sum -c /path/to/module-voice.SHA256SUMS`。必须三项全通过；校验文件随本仓库 `deploy/unraid/` 提供。旧随包报告曾描述 `qdc507_afe`，不要用旧名称/旧校验值代替本清单，也不要照旧报告执行硬件命令。
