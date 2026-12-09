@@ -5,6 +5,11 @@ name: Verify public source
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      ios:
+        description: Also run the iOS job (needs an Xcode 27 runner)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,9 +36,9 @@ jobs:
         run: bash server/build.sh --require-clean
   ios:
     # The app needs Xcode 27 (iOS 27 SDK); GitHub-hosted runners do not have it
-    # yet, so this job runs only on demand. Maintainers run ios/scripts/check.sh
+    # yet, so this job runs only when requested on a manual run. Maintainers run ios/scripts/check.sh
     # and the simulator build locally before each release.
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.ios
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
