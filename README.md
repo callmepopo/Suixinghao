@@ -6,9 +6,11 @@
 
 > **App 0.2.2（build 81）已上架 App Store**，[App Store下载](https://apps.apple.com/us/app/id6820851330)（2026-12-06 核对 Apple 状态 `READY_FOR_SALE`）。0.2.2 支持 iPad，新增「历史」入口、未接来电角标、可点开的短信网页链接，以及信号质量、频段和 SIM／无信号提示（后三项需服务端 0.1.15 及以上）。[App 0.2.2 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.2)
 
-> **服务端 0.1.16（build 22）** 已发布：[server-v0.1.16](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.16)。相对 0.1.14 新增信号质量（SINR）、频段与 SIM／无信号诊断，以及默认关闭的维护者通话诊断开关；中继、推送授权和模块设置不变。
+> **App 0.2.3（build 84）TestFlight 测试版**已通过外部审核（2026-12-10），外部测试组可直接更新：通知里直接显示短信验证码、短信未读角标、NAS 不通时也能断开、服务端有新版本提示。试用几天后再提交 App Store 正式审核。[App 0.2.3 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.3)
 
-服务端0.1.14/build15新增默认官方中继，并保留0.1.13起的授权重新申请功能：允许用户主动解除后保留同一NAS实例身份重新申请，并在现有官方App中再次确认；旧凭据永久失效，发布者管理员撤销仍不可自行恢复。当时的安装包见[server-v0.1.14](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.14)，最新服务端见上方 server-v0.1.16。**已注册的中继域名继续可用，原凭证与授权不因新域名上线失效。新的默认中继地址是 `sxhpush.jphr.cc`；升级保留已有显式配置及自动授权原地址，不自动迁移。**
+> **服务端 0.1.17（build 24）** 已发布：[server-v0.1.17](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.17)。短信推送支持通知显示验证码（使用官方 App 时 NAS 不升级也能用），部署脚本自动查找模块 USB 口并修复停止后再启动可能不启动，支持 Unraid 7.3.4／7.4.1；中继、推送授权和模块设置不变。上一版 [server-v0.1.16](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.16) 新增信号质量（SINR）、频段与 SIM／无信号诊断。
+
+服务端0.1.14/build15新增默认官方中继，并保留0.1.13起的授权重新申请功能：允许用户主动解除后保留同一NAS实例身份重新申请，并在现有官方App中再次确认；旧凭据永久失效，发布者管理员撤销仍不可自行恢复。当时的安装包见[server-v0.1.14](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.14)，最新服务端见上方 server-v0.1.17。**已注册的中继域名继续可用，原凭证与授权不因新域名上线失效。新的默认中继地址是 `sxhpush.jphr.cc`；升级保留已有显式配置及自动授权原地址，不自动迁移。**
 
 [自动推送：前提与开通步骤](docs/automatic-push.md) · [部署指南](deploy/unraid/README.md) · [iOS 客户端](ios/README.md) · [接口规范](docs/API.md) · [已知限制](docs/limitations.md) · [问题反馈](https://github.com/callmepopo/Suixinghao/issues)
 

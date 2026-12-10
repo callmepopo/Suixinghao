@@ -1,5 +1,11 @@
 # 变更记录
 
+## 发布 — App 0.2.3/build84 外部 TestFlight 与服务端 0.1.17/build24（2026-12-10）
+
+- App 0.2.3/build84：外部 TestFlight 审核通过（`APPROVED`、`IN_BETA_TESTING`）。GitHub Release `app-v0.2.3`（测试版）指向 `d74059d`；App Store 正式版仍为 0.2.2，试用几天后再提交正式审核。
+- 服务端 0.1.17/build24：GitHub Release `server-v0.1.17` 指向 `db700cb`，附 Linux amd64 安装包，二进制与维护者 NAS 运行的一致；包内部署脚本取自 `63c3ea1`（含 module-route／service 修复，`server/` 源码与 `db700cb` 相同）。
+- 只更新文档与发布，不升版本、不重建软件。
+
 ## App 0.2.3/build84 与服务端 0.1.17/build24（TestFlight 候选）
 
 - build84：与 build83 相同的 App 代码，使用 Production 推送签名构建，供 SE3 内部 TestFlight。维护者确认 15 Pro 开发版 build83 的短信验证码通知可用。
