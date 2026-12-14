@@ -88,10 +88,10 @@ GET recording返回 `{"enabled":false}`；POST同JSON返回当前开关，仅影
 
 | 方法 / 路径 | 参数/响应 |
 |---|---|
-| GET `/app/devices` | 对象 `{"devices":[...],"device_limit":...}`；每个设备含id/name/running/healthy/modem等上游字段，客户端可忽略device_limit和未知字段；响应可能含SIM/设备标识，不能整包写日志 |
-| GET `/app/sms/contacts` | 可选device_id、limit、before_ts；返回SMSContact数组，按last_timestamp倒序 |
+| GET `/app/devices` | 对象 `{"devices":[...],"device_limit":...}`；服务端0.1.18起devices只含本服务配置的设备（`VOICE_WEB_DEVICE_ID`），HiDeck管的其他设备不出现；每个设备含id/name/running/healthy/modem等上游字段，客户端可忽略device_limit和未知字段；响应可能含SIM/设备标识，不能整包写日志 |
+| GET `/app/sms/contacts` | 可选device_id、limit、before_ts；返回SMSContact数组，按last_timestamp倒序；服务端0.1.18起去掉属于HiDeck其他设备的联系人（卡不在任何设备里的历史联系人保留），返回条数可能少于limit |
 | GET `/app/sms/thread` | 必填peer，加iccid或device_id/imsi选择器；limit、before_ts、before_id分页；返回SMSMessage数组，timestamp/id倒序 |
-| POST `/app/sms/send` | 仅device_id/phone/message；正文≤32KiB；phone/message必填；200为上游提交成功 |
+| POST `/app/sms/send` | 仅device_id/phone/message；正文≤32KiB；phone/message必填；200为上游提交成功；服务端0.1.18起device_id须为本服务设备，否则400，省略时由服务端补上 |
 | PATCH `/app/sms/thread` | query仅业务必需iccid/peer；JSON `{"through_id":12}` 正整数，正文≤128字节 |
 
 查询实际只转发device_id/peer/iccid/imsi/limit/before_ts/before_id，其他参数不会到上游。上游联系人支持before_peer，但当前本服务未转发，不应宣称完整同时间戳分页。limit默认50、上游最多200，App会话当前最多显示最近100条。before_ts使用RFC3339；thread可同时用before_ts与before_id避免同时间戳跳页。iccid不能与device_id/imsi同时用；thread优先使用列表中原样返回的iccid和peer。国际号码+必须URL编码为%2B。contacts的iccid/imsi兼容参数不代表独立卡片筛选能力，以device_id筛选为准。

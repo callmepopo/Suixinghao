@@ -112,6 +112,9 @@ func maxCallDuration() time.Duration {
 }
 
 var moduleRoute = func(action string) error {
+	if serialVoiceMode() {
+		return serialRoute(action)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return exec.CommandContext(ctx, "/bin/bash", envOrDefault("VOICE_WEB_MODULE_ROUTE", dataPath("module-route.sh")), action).Run()

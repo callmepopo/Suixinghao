@@ -73,7 +73,7 @@ var phoneAT = func(_ string, command string) (string, error) {
 	b, _ := json.Marshal(map[string]any{"cmd": command, "timeout_ms": 3000})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	q, _ := http.NewRequestWithContext(ctx, "POST", upstream+"/api/devices/"+url.PathEscape(envOrDefault("VOICE_WEB_DEVICE_ID", "eth1"))+"/actions/at", bytes.NewReader(b))
+	q, _ := http.NewRequestWithContext(ctx, "POST", upstream+"/api/devices/"+url.PathEscape(configuredDevice())+"/actions/at", bytes.NewReader(b))
 	q.Header.Set("Authorization", token)
 	q.Header.Set("Content-Type", "application/json")
 	r, e := client.Do(q)

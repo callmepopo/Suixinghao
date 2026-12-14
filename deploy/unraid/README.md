@@ -45,6 +45,9 @@
 | `VOICE_WEB_DATA_DIR` | `/mnt/user/appdata/suixinghao` | 自有运行数据 |
 | `VOICE_WEB_MODULE_ROUTE` | `$DATA_DIR/module-route.sh` | 服务执行 `start/stop` 的路由入口 |
 | `VOICE_WEB_AUDIO_DEVICE` | `hw:CARD=Baiwang,DEV=0` | 宿主 ALSA 设备 |
+| `VOICE_WEB_AUDIO_MODE` | `alsa` | 通话声音通道：`alsa`＝模块 USB 声卡（QDC507 用）；`serial`＝模块串口语音（`AT+QPCMV=1,0`，实验，见[硬件说明](../../docs/hardware.md#其他模块ec20-串口语音实验)）。`serial` 时不用 ALSA、ADB 与路由脚本 |
+| `VOICE_WEB_SERIAL_INTERFACE` | 无（`serial` 时必填） | 模块语音串口所在 USB 接口，如 `1-10:1.1`（插在 1-10 口的 EC20 的 NMEA 口）；每通电话按接口现查串口号，并核对是移远模块 |
+| `VOICE_WEB_INSTANCE` | `suixinghao` | 守护进程名，决定 `/var/run/<名>-supervisor.pid/.lock`；同机跑第二份服务时必须不同 |
 | `VOICE_WEB_ADDR` | `127.0.0.1:7581` | 服务监听 |
 | `VOICE_WEB_ALLOWED_ORIGINS` | `https://voice.example.org` | 浏览器合法来源，多个用逗号分隔 |
 | `VOICE_WEB_BINARY` | `$DATA_DIR/voice-web` | 守护启动的二进制 |
@@ -55,6 +58,14 @@
 | `VOICE_WEB_MODULE_ASSETS` | `$DATA_DIR/drivers/module-voice` | 核验后的三个模块资源 |
 
 自有数据文件默认跟随 DATA_DIR，可独立覆盖 `VOICE_WEB_APP_KEYS_FILE`、`VOICE_WEB_RECORDING_FILE`、`VOICE_WEB_CONNECTION_HISTORY_FILE`、`VOICE_WEB_VOIP_TOKENS_FILE`、`VOICE_WEB_SMS_PUSH_TOKENS_FILE`、`VOICE_WEB_SMS_CURSOR_FILE`。APNs 自签构建配置见 `examples/apns-self-build.env.example`，所有私钥示例值为空。
+
+## 一台 HiDeck 管多台模块
+
+一份服务只驱动一台模块。HiDeck 管着多台时，每台各起一份服务：独立的 `VOICE_WEB_DATA_DIR`、`VOICE_WEB_ADDR`、`VOICE_WEB_INSTANCE`，`VOICE_WEB_DEVICE_ID` 填各自的设备 ID，`service.sh` 也从各自目录启动。App 经某份服务看到的设备列表、短信联系人和发短信都只限它那台设备：别的设备的联系人不显示（卡已不在任何设备里的旧短信照常显示），推送也只提醒本设备的新短信。
+
+在 HiDeck 里，交给本服务打电话的模块**不要打开 HiDeck 自己的“电话”开关**：国内卡打开后会被强制走 HiDeck 原生 VoLTE，它依赖 QMI 通道、还会改模块的 IMS／MBN／USB 设置，与本服务冲突。HiDeck 新加设备默认飞行模式，加完要在卡策略里关掉飞行。
+
+新设备的 ID 要按字母顺序排在原设备之后（例如原设备 `eth1`，新设备用 `quectel-ec20` 而不是 `ec20`）：HiDeck 按 ID 排序返回设备列表，0.1.18 之前的服务不按设备过滤，它连着的 App 新建短信默认用列表第一台。
 
 ## HTTPS / NPM
 

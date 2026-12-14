@@ -11,7 +11,11 @@ fi
 export VOICE_WEB_ENV_FILE="$envfile"
 base=${VOICE_WEB_DATA_DIR:-/mnt/user/appdata/suixinghao}
 binary=${VOICE_WEB_BINARY:-$base/voice-web}
-pidfile=/var/run/suixinghao-supervisor.pid
+# A second module runs a second service: its own DATA_DIR, address and instance name.
+instance=${VOICE_WEB_INSTANCE:-suixinghao}
+case "$instance" in ''|*[!a-z0-9-]*) echo 'VOICE_WEB_INSTANCE: lowercase letters, digits and - only' >&2;exit 2;; esac
+pidfile=/var/run/$instance-supervisor.pid
+lockfile=/var/run/$instance-supervisor.lock
 owned() {
  test -s "$pidfile" || return 1
  read -r pid started < "$pidfile"
@@ -25,7 +29,7 @@ case "${1:-}" in
   umask 077
   mkdir -p "$base"
   chmod 0700 "$base"
-  exec 9>/var/run/suixinghao-supervisor.lock
+  exec 9>"$lockfile"
   flock -n 9 || exit 0
   printf '%s %s\n' "$$" "$(cut -d ' ' -f 22 /proc/$$/stat)" > "$pidfile"
   child=;running=1

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -332,6 +333,7 @@ func checkNewSMS(ctx context.Context) error {
 	if err := fetchSMSJSON(ctx, "/api/sms/contacts?limit=200", &contacts); err != nil {
 		return err
 	}
+	contacts = slices.DeleteFunc(contacts, func(c smsContactSnapshot) bool { return !smsVisible(c.DeviceID, c.ICCID) })
 	cursor, initialized, err := loadSMSCursor()
 	if err != nil {
 		return err

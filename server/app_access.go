@@ -314,6 +314,16 @@ func appProxy(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			if raw, ok := value["device_id"]; ok {
+				var device string
+				if json.Unmarshal(raw, &device) != nil || device != configuredDevice() {
+					http.Error(w, "设备不属于本服务", 400)
+					return
+				}
+			} else {
+				value["device_id"], _ = json.Marshal(configuredDevice())
+				body, _ = json.Marshal(value)
+			}
 		}
 	}
 	token, err := backendToken()
@@ -358,6 +368,13 @@ func appProxy(w http.ResponseWriter, r *http.Request) {
 	if !json.Valid(payload) {
 		http.Error(w, "HiDeck 响应无效", 502)
 		return
+	}
+	scope := map[string]func([]byte) ([]byte, error){"/devices": scopeDeviceList, "/sms/contacts": scopeSMSContacts}[path]
+	if scope != nil && method == "GET" {
+		if payload, err = scope(payload); err != nil {
+			http.Error(w, "HiDeck 响应无效", 502)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(response.StatusCode)

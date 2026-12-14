@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/gorilla/websocket"
 	"io"
 	"log"
@@ -78,39 +79,17 @@ func runAudio(parent context.Context, c *websocket.Conn, mic <-chan []byte, run 
 	}()
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	// ALSA defaults were a 500 ms playback buffer that only starts when full and
-	// 125 ms capture periods. Use 20 ms periods: playback keeps 80 ms in the
-	// device (starting at 40 ms) and the uplink jitter buffer absorbs the network;
-	// capture keeps 500 ms of headroom, which adds no delay.
-	device := envOrDefault("VOICE_WEB_AUDIO_DEVICE", "hw:CARD=Baiwang,DEV=0")
-	cap := exec.CommandContext(ctx, "arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-r", "8000", "-c", "1", "--period-time=20000", "--buffer-time=500000")
-	play := exec.CommandContext(ctx, "aplay", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-r", "8000", "-c", "1", "--period-time=20000", "--buffer-time=80000", "--start-delay=40000")
-	cap.WaitDelay = 2 * time.Second
-	play.WaitDelay = 2 * time.Second
-	out, e := cap.StdoutPipe()
+	open := openALSAAudio
+	if serialVoiceMode() {
+		open = openSerialAudio
+	}
+	audio, e := open(ctx, cancel, stats)
 	if e != nil {
 		return e
 	}
-	in, e := play.StdinPipe()
-	if e != nil {
-		return e
-	}
-	capErr := &audioStderr{stats: stats, device: "capture"}
-	playErr := &audioStderr{stats: stats, device: "playback"}
-	cap.Stderr = capErr
-	play.Stderr = playErr
-	defer capErr.finish()
-	defer playErr.finish()
-	if e = cap.Start(); e != nil {
-		return e
-	}
-	defer cap.Wait()
-	if e = play.Start(); e != nil {
-		cancel()
-		return e
-	}
-	defer play.Wait()
+	defer audio.release()
 	defer cancel()
+	out, in := audio.out, audio.in
 	down := make(chan struct{})
 	up := make(chan struct{})
 	go func() {
@@ -121,7 +100,7 @@ func runAudio(parent context.Context, c *websocket.Conn, mic <-chan []byte, run 
 		b := make([]byte, 320)
 		for {
 			if _, e := io.ReadFull(out, b); e != nil {
-				log.Printf("下行结束: arecord 读到 %d 字节后退出: %v", total, e)
+				log.Printf("下行结束: %s 读到 %d 字节后退出: %v", audio.capture, total, e)
 				return
 			}
 			total += len(b)
@@ -200,7 +179,7 @@ func runAudio(parent context.Context, c *websocket.Conn, mic <-chan []byte, run 
 			writeRecording(true, b)
 			writeStarted := time.Now()
 			if _, e := in.Write(b); e != nil {
-				log.Printf("上行结束: aplay 写入 %d 字节后退出: %v", total, e)
+				log.Printf("上行结束: %s 写入 %d 字节后退出: %v", audio.playback, total, e)
 				return
 			}
 			stats.moduleWrite(active, time.Since(writeStarted))
@@ -223,7 +202,7 @@ loop:
 		select {
 		case <-ctx.Done():
 			if parent.Err() == nil {
-				log.Printf("音频循环因音频进程结束而退出（cap=%v play=%v）", cap.ProcessState, play.ProcessState)
+				log.Printf("音频循环因音频进程结束而退出（%s）", audio.ended())
 				err = errors.New("audio process ended")
 			}
 			break loop
@@ -241,4 +220,79 @@ loop:
 	<-down
 	<-up
 	return err
+}
+
+// moduleAudio is the module's call PCM in both directions: out yields the far
+// end, in takes the phone's microphone. release runs after both loops stop.
+type moduleAudio struct {
+	out               io.Reader
+	in                io.WriteCloser
+	capture, playback string
+	ended             func() string
+	release           func()
+}
+
+func openALSAAudio(ctx context.Context, cancel context.CancelFunc, stats *audioStats) (moduleAudio, error) {
+	// ALSA defaults were a 500 ms playback buffer that only starts when full and
+	// 125 ms capture periods. Use 20 ms periods: playback keeps 80 ms in the
+	// device (starting at 40 ms) and the uplink jitter buffer absorbs the network;
+	// capture keeps 500 ms of headroom, which adds no delay.
+	device := envOrDefault("VOICE_WEB_AUDIO_DEVICE", "hw:CARD=Baiwang,DEV=0")
+	cap := exec.CommandContext(ctx, "arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-r", "8000", "-c", "1", "--period-time=20000", "--buffer-time=500000")
+	play := exec.CommandContext(ctx, "aplay", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-r", "8000", "-c", "1", "--period-time=20000", "--buffer-time=80000", "--start-delay=40000")
+	cap.WaitDelay = 2 * time.Second
+	play.WaitDelay = 2 * time.Second
+	out, e := cap.StdoutPipe()
+	if e != nil {
+		return moduleAudio{}, e
+	}
+	in, e := play.StdinPipe()
+	if e != nil {
+		return moduleAudio{}, e
+	}
+	capErr := &audioStderr{stats: stats, device: "capture"}
+	playErr := &audioStderr{stats: stats, device: "playback"}
+	cap.Stderr = capErr
+	play.Stderr = playErr
+	if e = cap.Start(); e != nil {
+		playErr.finish()
+		capErr.finish()
+		return moduleAudio{}, e
+	}
+	if e = play.Start(); e != nil {
+		cancel()
+		cap.Wait()
+		playErr.finish()
+		capErr.finish()
+		return moduleAudio{}, e
+	}
+	return moduleAudio{
+		out: out, in: in, capture: "arecord", playback: "aplay",
+		ended: func() string { return fmt.Sprintf("cap=%v play=%v", cap.ProcessState, play.ProcessState) },
+		release: func() {
+			cancel()
+			play.Wait()
+			cap.Wait()
+			playErr.finish()
+			capErr.finish()
+		},
+	}, nil
+}
+
+// The call's serial pump is opened by the route and outlives this client, so
+// a reconnecting phone attaches to the same stream.
+func openSerialAudio(context.Context, context.CancelFunc, *audioStats) (moduleAudio, error) {
+	pump := currentSerialPump()
+	if pump == nil {
+		return moduleAudio{}, errors.New("串口语音未打开")
+	}
+	listener, err := pump.attach()
+	if err != nil {
+		return moduleAudio{}, err
+	}
+	return moduleAudio{
+		out: listener, in: listener, capture: "串口", playback: "串口",
+		ended:   func() string { return pump.failure().Error() },
+		release: func() { listener.Close() },
+	}, nil
 }

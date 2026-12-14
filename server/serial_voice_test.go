@@ -1,0 +1,522 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const serialTestTimeout = 2 * time.Second
+
+type fakeSerialPort struct {
+	input   chan []byte
+	pending []byte
+	closed  chan struct{}
+	closes  atomic.Int32
+	mu      sync.Mutex
+	writes  [][]byte
+}
+
+func newFakeSerialPort() *fakeSerialPort {
+	return &fakeSerialPort{input: make(chan []byte), closed: make(chan struct{})}
+}
+
+func (port *fakeSerialPort) Read(buf []byte) (int, error) {
+	if len(port.pending) == 0 {
+		select {
+		case <-port.closed:
+			return 0, io.ErrClosedPipe
+		case chunk, ok := <-port.input:
+			if !ok {
+				return 0, io.EOF
+			}
+			port.pending = chunk
+		}
+	}
+	count := copy(buf, port.pending)
+	port.pending = port.pending[count:]
+	return count, nil
+}
+
+func (port *fakeSerialPort) Write(frame []byte) (int, error) {
+	port.mu.Lock()
+	defer port.mu.Unlock()
+	select {
+	case <-port.closed:
+		return 0, io.ErrClosedPipe
+	default:
+		port.writes = append(port.writes, bytes.Clone(frame))
+		return len(frame), nil
+	}
+}
+
+func (port *fakeSerialPort) Close() error {
+	if port.closes.Add(1) == 1 {
+		close(port.closed)
+	}
+	return nil
+}
+
+func (port *fakeSerialPort) waitClosed(t *testing.T) {
+	t.Helper()
+	select {
+	case <-port.closed:
+	case <-time.After(serialTestTimeout):
+		t.Fatal("pump did not close the failed port")
+	}
+}
+
+func (port *fakeSerialPort) feed(t *testing.T, chunk []byte) {
+	t.Helper()
+	select {
+	case port.input <- chunk:
+	case <-port.closed:
+		t.Fatal("port closed before module sent audio")
+	case <-time.After(serialTestTimeout):
+		t.Fatal("pump did not read module audio")
+	}
+}
+
+func (port *fakeSerialPort) checkUplink(t *testing.T, pump *serialPump, afterLead ...[]byte) {
+	t.Helper()
+	wantOut := serialLeadFrames + len(afterLead)
+	deadline := time.Now().Add(serialTestTimeout)
+	for pump.framesOut.Load() < uint64(wantOut) && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+	port.mu.Lock()
+	defer port.mu.Unlock()
+	in, out := pump.framesIn.Load(), pump.framesOut.Load()
+	if in != uint64(len(afterLead)) || out != uint64(wantOut) || len(port.writes) != wantOut {
+		t.Fatalf("in=%d out=%d writes=%d, want in=%d out=writes=%d", in, out, len(port.writes), len(afterLead), wantOut)
+	}
+	silence := make([]byte, 320)
+	var wantSilent uint64
+	for index, got := range port.writes {
+		var want []byte
+		if index >= serialLeadFrames {
+			want = afterLead[index-serialLeadFrames]
+		}
+		if want == nil {
+			want = silence
+			wantSilent++
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("uplink frame %d differs, got %d bytes, want %d", index, len(got), len(want))
+		}
+	}
+	if got := pump.silent.Load(); got != wantSilent {
+		t.Fatalf("silent=%d, want %d", got, wantSilent)
+	}
+}
+
+func attachSerialListener(t *testing.T, pump *serialPump) *serialListener {
+	t.Helper()
+	listener, err := pump.attach()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	return listener
+}
+
+func newSerialTestCall(t *testing.T) (*fakeSerialPort, *serialPump, *serialListener) {
+	t.Helper()
+	port := newFakeSerialPort()
+	pump := startSerialPump(port)
+	t.Cleanup(pump.close)
+	port.checkUplink(t, pump)
+	return port, pump, attachSerialListener(t, pump)
+}
+
+func serialTestFrame(value byte) []byte {
+	return bytes.Repeat([]byte{value}, 320)
+}
+
+func queueSerialFrame(t *testing.T, listener *serialListener, frame []byte) {
+	t.Helper()
+	if count, err := listener.Write(frame); err != nil || count != len(frame) {
+		t.Fatalf("Write = %d, %v, want %d, nil", count, err, len(frame))
+	}
+}
+
+type serialReadResult struct {
+	data []byte
+	err  error
+}
+
+func beginSerialRead(listener *serialListener, size int) <-chan serialReadResult {
+	started := make(chan struct{})
+	result := make(chan serialReadResult, 1)
+	go func() {
+		frame := make([]byte, size)
+		close(started)
+		count, err := io.ReadFull(listener, frame)
+		result <- serialReadResult{frame[:count], err}
+	}()
+	<-started
+	return result
+}
+
+func checkSerialRead(t *testing.T, result <-chan serialReadResult, want []byte, wantErr error) {
+	t.Helper()
+	select {
+	case got := <-result:
+		if got.err != wantErr || !bytes.Equal(got.data, want) {
+			t.Fatalf("ReadFull = %d bytes, %v, want %d bytes, %v with matching content", len(got.data), got.err, len(want), wantErr)
+		}
+	case <-time.After(serialTestTimeout):
+		t.Fatal("listener read did not return")
+	}
+}
+
+func TestSerialPumpPacing(t *testing.T) {
+	port, pump, listener := newSerialTestCall(t)
+	first, second, third := serialTestFrame(1), serialTestFrame(2), serialTestFrame(3)
+	scratch := make([]byte, 320)
+	for _, frame := range [][]byte{first, second, third} {
+		copy(scratch, frame)
+		queueSerialFrame(t, listener, scratch)
+	}
+	clear(scratch)
+	port.feed(t, serialTestFrame(4))
+	port.checkUplink(t, pump, first)
+	port.feed(t, bytes.Repeat(serialTestFrame(5), 2))
+	port.checkUplink(t, pump, first, second, third)
+	port.feed(t, bytes.Repeat(serialTestFrame(6), 2))
+	port.checkUplink(t, pump, first, second, third, nil, nil)
+}
+
+func TestSerialPumpFrameAssembly(t *testing.T) {
+	port, pump, listener := newSerialTestCall(t)
+	audio := make([]byte, 4*320)
+	for index := range audio {
+		audio[index] = byte(index % 251)
+	}
+	offset := 0
+	for _, size := range []int{7, 333, 1, 919} {
+		port.feed(t, audio[offset:offset+size])
+		offset += size
+	}
+	port.feed(t, audio[offset:])
+	for start := 0; start < len(audio); start += 320 {
+		checkSerialRead(t, beginSerialRead(listener, 320), audio[start:start+320], nil)
+	}
+	port.checkUplink(t, pump, nil, nil, nil, nil)
+	if len(listener.sink) != 0 || len(listener.cur) != 0 || pump.dropped.Load() != 0 {
+		t.Fatal("unexpected extra or dropped downlink audio")
+	}
+}
+
+func TestSerialListenerLifecycle(t *testing.T) {
+	port, pump, first := newSerialTestCall(t)
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	checkSerialRead(t, beginSerialRead(first, 320), nil, io.EOF)
+	port.feed(t, serialTestFrame(1))
+	port.checkUplink(t, pump, nil)
+
+	second := attachSerialListener(t, pump)
+	fresh := serialTestFrame(2)
+	port.feed(t, fresh)
+	checkSerialRead(t, beginSerialRead(second, 320), fresh, nil)
+	port.checkUplink(t, pump, nil, nil)
+}
+
+func TestSerialListenerCloseWithPartialFrame(t *testing.T) {
+	port, _, listener := newSerialTestCall(t)
+	frame := serialTestFrame(7)
+	port.feed(t, frame)
+	checkSerialRead(t, beginSerialRead(listener, 160), frame[:160], nil)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	checkSerialRead(t, beginSerialRead(listener, 320), nil, io.EOF)
+}
+
+func TestSerialListenerReattachDrainsUplink(t *testing.T) {
+	port, pump, first := newSerialTestCall(t)
+	for index := range serialUpFrames {
+		queueSerialFrame(t, first, serialTestFrame(byte(index+1)))
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second := attachSerialListener(t, pump)
+	if queued := len(pump.up); queued != 0 {
+		t.Fatalf("attach left %d stale frames queued", queued)
+	}
+	fresh := serialTestFrame(9)
+	queueSerialFrame(t, second, fresh)
+	port.feed(t, bytes.Repeat(serialTestFrame(8), 2))
+	port.checkUplink(t, pump, fresh, nil)
+}
+
+func TestSerialPumpPortFailure(t *testing.T) {
+	port, pump, listener := newSerialTestCall(t)
+	blocked := beginSerialRead(listener, 320)
+	select {
+	case <-blocked:
+		t.Fatal("listener returned before port failure")
+	default:
+	}
+	close(port.input)
+	checkSerialRead(t, blocked, nil, io.EOF)
+	port.waitClosed(t)
+	if next, err := pump.attach(); err == nil || next != nil {
+		t.Fatal("attach succeeded after port failure")
+	}
+	pump.close()
+	pump.close()
+	if got := port.closes.Load(); got != 1 {
+		t.Fatalf("port closed %d times, want once", got)
+	}
+}
+
+func TestSerialListenerWriteAfterClose(t *testing.T) {
+	for _, cause := range []string{"listener", "portEOF"} {
+		t.Run(cause, func(t *testing.T) {
+			port, _, listener := newSerialTestCall(t)
+			if cause == "listener" {
+				if err := listener.Close(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				close(port.input)
+				port.waitClosed(t)
+			}
+			frame := serialTestFrame(1)
+			for range 128 {
+				if count, err := listener.Write(frame); count != 0 || err == nil {
+					t.Fatalf("Write after %s = %d, %v, want 0 and an error", cause, count, err)
+				}
+			}
+		})
+	}
+}
+
+func TestEnsureSerialVoice(t *testing.T) {
+	const query = "AT+QPCMV?"
+	const ready = "\r\n+QPCMV: 1,0\r\nOK\r\n"
+	const soundCard = "+QPCMV: 1,2"
+	const off = "+QPCMV: 0,0"
+	// HiDeck strips +QPCMV lines from AT answers, so through HiDeck a query
+	// answers with nothing; the OK to the switch is then the confirmation.
+	const hidden = ""
+	switchMode := []string{query, "AT+QPCMV=0", "AT+QPCMV=1,0", query}
+	atErr := errors.New("AT failed")
+	for _, test := range []struct {
+		name, initial, final string
+		failAt               int
+		want                 []string
+		ok                   bool
+	}{
+		{"alreadyReady", ready, "", 0, switchMode[:1], true},
+		{"soundCard", soundCard, ready, 0, switchMode, true},
+		{"disabled", off, ready, 0, switchMode, true},
+		{"stillSoundCard", soundCard, soundCard, 0, switchMode, false},
+		{"stillDisabled", off, off, 0, switchMode, false},
+		{"hiddenByHiDeck", hidden, hidden, 0, switchMode, true},
+		{"hiddenAfterSwitch", soundCard, "OK", 0, switchMode, true},
+		{"queryError", "", "", 1, switchMode[:1], false},
+		{"disableError", soundCard, "", 2, switchMode[:2], false},
+		{"enableError", hidden, "", 3, switchMode[:3], false},
+		{"verifyError", soundCard, "", 4, switchMode, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			oldAT := phoneAT
+			t.Cleanup(func() { phoneAT = oldAT })
+			var commands []string
+			phoneAT = func(_, command string) (string, error) {
+				commands = append(commands, command)
+				switch len(commands) {
+				case test.failAt:
+					return "", atErr
+				case 1:
+					return test.initial, nil
+				case 4:
+					return test.final, nil
+				default:
+					return "OK", nil
+				}
+			}
+			err := ensureSerialVoice()
+			if !slices.Equal(commands, test.want) {
+				t.Errorf("commands = %q, want %q", commands, test.want)
+			}
+			switch {
+			case test.failAt != 0:
+				if !errors.Is(err, atErr) {
+					t.Fatalf("got %v, want AT error on command %d", err, test.failAt)
+				}
+			case test.ok && err != nil:
+				t.Fatal(err)
+			case !test.ok && err == nil:
+				t.Fatal("accepted a module that reports another voice route")
+			}
+		})
+	}
+}
+
+func TestSerialRoute(t *testing.T) {
+	oldOpen, oldAT := openSerialVoice, phoneAT
+	serialSession.Lock()
+	oldPump := serialSession.pump
+	serialSession.pump = nil
+	serialSession.Unlock()
+	t.Cleanup(func() {
+		serialSession.Lock()
+		active := serialSession.pump
+		serialSession.pump = oldPump
+		serialSession.Unlock()
+		if active != nil {
+			active.close()
+		}
+		openSerialVoice, phoneAT = oldOpen, oldAT
+	})
+
+	var commands []string
+	phoneAT = func(_, command string) (string, error) {
+		commands = append(commands, command)
+		return "+QPCMV: 1,0", nil
+	}
+	var ports []*fakeSerialPort
+	var openErr error
+	openSerialVoice = func() (io.ReadWriteCloser, error) {
+		if openErr != nil {
+			return nil, openErr
+		}
+		port := newFakeSerialPort()
+		ports = append(ports, port)
+		return port, nil
+	}
+	start := func() *serialPump {
+		t.Helper()
+		before := len(ports)
+		if err := serialRoute("start"); err != nil {
+			t.Fatal(err)
+		}
+		pump := currentSerialPump()
+		if len(ports) != before+1 || pump == nil || pump.port != ports[before] {
+			t.Fatal("start did not install the newly opened port")
+		}
+		return pump
+	}
+
+	first := start()
+	second := start()
+	if first == second || ports[0].closes.Load() != 1 || ports[1].closes.Load() != 0 {
+		t.Fatal("restart must replace the old pump and close only its port")
+	}
+	if len(commands) != 0 {
+		t.Fatalf("unexpected AT commands on start: %q", commands)
+	}
+	if err := serialRoute("stop"); err != nil {
+		t.Fatal(err)
+	}
+	if currentSerialPump() != nil || ports[1].closes.Load() != 1 {
+		t.Fatal("stop did not clear the pump and close its port")
+	}
+	if !slices.Equal(commands, []string{"AT+QPCMV?"}) {
+		t.Fatalf("stop commands = %q, want one QPCMV query", commands)
+	}
+	start()
+	openErr = errors.New("port unavailable")
+	if err := serialRoute("start"); !errors.Is(err, openErr) {
+		t.Fatalf("start = %v, want open error", err)
+	}
+	if currentSerialPump() != nil || ports[2].closes.Load() != 1 {
+		t.Fatal("failed restart left the old pump or port open")
+	}
+	if err := serialRoute("start"); !errors.Is(err, openErr) || currentSerialPump() != nil {
+		t.Fatalf("start with no pump and unavailable port: got %v, want open error and no pump", err)
+	}
+	openErr = nil
+	if err := serialRoute("unknown"); err == nil {
+		t.Fatal("accepted unknown route action")
+	}
+}
+
+func TestSerialVoiceTTY(t *testing.T) {
+	// Real sysfs: /sys/class/tty/ttyUSB5/device resolves to the usb-serial port
+	// .../1-10/1-10:1.1/ttyUSB5, whose parent is the USB interface.
+	for _, layout := range []string{"sysfs"} {
+		t.Run(layout, func(t *testing.T) {
+			root := t.TempDir()
+			for _, device := range []struct{ tty, bus, iface string }{
+				{"ttyUSB4", "1-10", "1-10:1.0"},
+				{"ttyUSB5", "1-10", "1-10:1.1"},
+				{"ttyUSB1", "1-5", "1-5:1.1"},
+			} {
+				target := filepath.Join(root, "usb", device.bus, device.iface, device.tty)
+				entry := filepath.Join(root, device.tty)
+				for _, dir := range []string{target, entry} {
+					if err := os.MkdirAll(dir, 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Symlink(target, filepath.Join(entry, "device")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, test := range []struct{ iface, want string }{
+				{"1-10:1.1", "/dev/ttyUSB5"},
+				{"1-5:1.1", "/dev/ttyUSB1"},
+			} {
+				got, err := serialVoiceTTY(root, test.iface)
+				if err != nil || got != test.want {
+					t.Errorf("serialVoiceTTY(%q) = %q, %v, want %q", test.iface, got, err, test.want)
+				}
+			}
+			for _, iface := range []string{"ttyUSB5", "../1-10:1.1", "", "1-10", "1-10:1.2"} {
+				if got, err := serialVoiceTTY(root, iface); err == nil || got != "" {
+					t.Errorf("serialVoiceTTY(%q) = %q, %v, want rejection", iface, got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSerialVoiceVendor(t *testing.T) {
+	root := t.TempDir()
+	device := filepath.Join(root, "1-10")
+	if err := os.Mkdir(device, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const iface = "1-10:1.1"
+	if err := serialVoiceVendor(root, iface); err == nil {
+		t.Fatal("accepted missing idVendor")
+	}
+	for _, test := range []struct {
+		vendor string
+		accept bool
+	}{{"2c7c\n", true}, {"ffff\n", false}} {
+		if err := os.WriteFile(filepath.Join(device, "idVendor"), []byte(test.vendor), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := serialVoiceVendor(root, iface); (err == nil) != test.accept {
+			t.Errorf("vendor %q: err=%v, want accepted=%t", test.vendor, err, test.accept)
+		}
+	}
+}
+
+func TestSerialVoiceMode(t *testing.T) {
+	for _, test := range []struct {
+		mode string
+		want bool
+	}{{"", false}, {"serial", true}, {"SERIAL", true}, {"alsa", false}} {
+		t.Setenv("VOICE_WEB_AUDIO_MODE", test.mode)
+		if got := serialVoiceMode(); got != test.want {
+			t.Errorf("mode %q = %t, want %t", test.mode, got, test.want)
+		}
+	}
+}

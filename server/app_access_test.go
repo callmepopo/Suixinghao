@@ -102,6 +102,7 @@ func TestAppKeyLifecycleAndRevocation(t *testing.T) {
 	}
 }
 func TestAppProxyAllowlistAndCredentialIsolation(t *testing.T) {
+	t.Setenv("VOICE_WEB_DEVICE_ID", "demo")
 	h, admin := appTestSetup(t)
 	_, key := issueTestKey(t, h, admin)
 	oldUp, oldConfig, oldClient := upstream, configPath, client
