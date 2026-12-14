@@ -119,6 +119,18 @@ var moduleRoute = func(action string) error {
 	defer cancel()
 	return exec.CommandContext(ctx, "/bin/bash", envOrDefault("VOICE_WEB_MODULE_ROUTE", dataPath("module-route.sh")), action).Run()
 }
+
+// prepareCall releases any earlier call's audio route before dialing or
+// answering; in serial mode it also switches the module's voice to the tty.
+var prepareCall = func() error {
+	if err := moduleRoute("stop"); err != nil {
+		return err
+	}
+	if serialVoiceMode() {
+		return prepareSerialVoice()
+	}
+	return nil
+}
 var mediaOff = func() { os.Remove(callFlag); time.Sleep(400 * time.Millisecond) }
 var mediaOn = func(run string) error {
 	tmp := callFlag + ".tmp"
@@ -401,7 +413,7 @@ func phoneAction(w http.ResponseWriter, r *http.Request) {
 			fail("设备已有通话")
 			return
 		}
-		if moduleRoute("stop") != nil {
+		if prepareCall() != nil {
 			fail("无法释放旧音频路由")
 			return
 		}
@@ -424,7 +436,7 @@ func phoneAction(w http.ResponseWriter, r *http.Request) {
 			fail("来电已变化，请刷新状态")
 			return
 		}
-		if moduleRoute("stop") != nil {
+		if prepareCall() != nil {
 			fail("无法准备音频")
 			return
 		}

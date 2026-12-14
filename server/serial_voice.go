@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Serial voice: some Quectel modules can carry call audio over a USB serial
@@ -131,6 +132,23 @@ func ensureSerialVoice() error {
 	return nil
 }
 
+// serialPrepareRetry is how long prepareCall waits before its second try: a
+// call that has only just ended can still hold the voice route.
+var serialPrepareRetry = time.Second
+
+func prepareSerialVoice() error {
+	err := ensureSerialVoice()
+	if err == nil {
+		return nil
+	}
+	log.Printf("串口语音切换失败，稍后重试: %v", err)
+	time.Sleep(serialPrepareRetry)
+	if err = ensureSerialVoice(); err != nil {
+		log.Printf("串口语音设置未就绪: %v", err)
+	}
+	return err
+}
+
 var serialSession struct {
 	sync.Mutex
 	pump *serialPump
@@ -143,9 +161,10 @@ func currentSerialPump() *serialPump {
 }
 
 // serialRoute replaces module-route.sh in serial mode: "stop" closes the
-// call's pump and prepares the module for the next call; "start" opens the
-// tty for this call. The pump stays up for the whole call, so a client that
-// reconnects does not leave the module without a reader.
+// call's pump; "start" opens the tty for this call. The pump stays up for the
+// whole call, so a client that reconnects does not leave the module without a
+// reader. The module itself is switched in prepareCall, before each call: just
+// after a call ends it refuses to change the voice route.
 func serialRoute(action string) error {
 	switch action {
 	case "start":
@@ -171,10 +190,6 @@ func serialRoute(action string) error {
 		if pump != nil {
 			pump.close()
 			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load())
-		}
-		if err := ensureSerialVoice(); err != nil {
-			log.Printf("串口语音设置未就绪: %v", err)
-			return err
 		}
 		return nil
 	}

@@ -426,8 +426,10 @@ func TestSerialRoute(t *testing.T) {
 	if currentSerialPump() != nil || ports[1].closes.Load() != 1 {
 		t.Fatal("stop did not clear the pump and close its port")
 	}
-	if !slices.Equal(commands, []string{"AT+QPCMV?"}) {
-		t.Fatalf("stop commands = %q, want one QPCMV query", commands)
+	// The module refuses to change its voice route just after a call, so
+	// stop only closes the port; prepareCall switches before the next call.
+	if len(commands) != 0 {
+		t.Fatalf("stop sent AT commands %q, want none", commands)
 	}
 	start()
 	openErr = errors.New("port unavailable")
@@ -518,5 +520,55 @@ func TestSerialVoiceMode(t *testing.T) {
 		if got := serialVoiceMode(); got != test.want {
 			t.Errorf("mode %q = %t, want %t", test.mode, got, test.want)
 		}
+	}
+}
+
+func TestPrepareCallSwitchesSerialVoiceWithOneRetry(t *testing.T) {
+	oldRoute, oldAT, oldRetry := moduleRoute, phoneAT, serialPrepareRetry
+	t.Cleanup(func() { moduleRoute, phoneAT, serialPrepareRetry = oldRoute, oldAT, oldRetry })
+	serialPrepareRetry = time.Millisecond
+	var routes []string
+	moduleRoute = func(action string) error { routes = append(routes, action); return nil }
+
+	for _, test := range []struct {
+		name     string
+		serial   bool
+		failures int // leading AT+QPCMV=0 refusals
+		wantErr  bool
+		wantSets int // AT+QPCMV=1,0 commands sent
+	}{
+		{"alsa", false, 0, false, 0},
+		{"serial", true, 0, false, 1},
+		{"serialRetry", true, 1, false, 1},
+		{"serialFails", true, 2, true, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.serial {
+				t.Setenv("VOICE_WEB_AUDIO_MODE", "serial")
+			} else {
+				t.Setenv("VOICE_WEB_AUDIO_MODE", "")
+			}
+			routes = nil
+			refusals, sets := test.failures, 0
+			phoneAT = func(_, command string) (string, error) {
+				switch command {
+				case "AT+QPCMV=0":
+					if refusals > 0 {
+						refusals--
+						return "", errors.New("ERROR")
+					}
+				case "AT+QPCMV=1,0":
+					sets++
+				}
+				return "", nil // HiDeck hides +QPCMV answers
+			}
+			err := prepareCall()
+			if (err != nil) != test.wantErr || sets != test.wantSets {
+				t.Fatalf("err=%v sets=%d, want error %t and %d sets", err, sets, test.wantErr, test.wantSets)
+			}
+			if !slices.Equal(routes, []string{"stop"}) {
+				t.Fatalf("routes = %q, want one stop", routes)
+			}
+		})
 	}
 }
