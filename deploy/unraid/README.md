@@ -45,7 +45,7 @@
 | `VOICE_WEB_DATA_DIR` | `/mnt/user/appdata/suixinghao` | 自有运行数据 |
 | `VOICE_WEB_MODULE_ROUTE` | `$DATA_DIR/module-route.sh` | 服务执行 `start/stop` 的路由入口 |
 | `VOICE_WEB_AUDIO_DEVICE` | `hw:CARD=Baiwang,DEV=0` | 宿主 ALSA 设备 |
-| `VOICE_WEB_AUDIO_MODE` | `alsa` | 通话声音通道：`alsa`＝模块 USB 声卡（QDC507 用）；`serial`＝模块串口语音（`AT+QPCMV=1,0`，实验，见[硬件说明](../../docs/hardware.md#其他模块ec20-串口语音实验)）。`serial` 时不用 ALSA、ADB 与路由脚本 |
+| `VOICE_WEB_AUDIO_MODE` | `alsa` | 通话声音通道：`alsa`＝模块 USB 声卡（QDC507 用）；`serial`＝模块串口语音（`AT+QPCMV=1,0`，实验，只验证过 `EC20CEFAG`＋固件 `EC20CEFAGR08A03M4G`，见[硬件说明](../../docs/hardware.md#其他模块ec20-串口语音实验)）。`serial` 时不用 ALSA、ADB 与路由脚本 |
 | `VOICE_WEB_SERIAL_INTERFACE` | 无（`serial` 时必填） | 模块语音串口所在 USB 接口，如 `1-10:1.1`（插在 1-10 口的 EC20 的 NMEA 口）；每通电话按接口现查串口号，并核对是移远模块 |
 | `VOICE_WEB_INSTANCE` | `suixinghao` | 守护进程名，决定 `/var/run/<名>-supervisor.pid/.lock`；同机跑第二份服务时必须不同 |
 | `VOICE_WEB_ADDR` | `127.0.0.1:7581` | 服务监听 |
