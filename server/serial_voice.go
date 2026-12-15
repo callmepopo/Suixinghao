@@ -21,13 +21,31 @@ import (
 //
 // The module paces the call: every frame it sends lets one frame go back, plus a
 // small lead, so the uplink follows the module's clock rather than the host's.
+//
+// At times the module hands its audio over in whole USB transfers (4 KiB, a
+// quarter second) instead of frame by frame. Frame-for-frame pacing then stalls
+// the phone's audio for a quarter second and asks for a dozen frames at once;
+// on 12-15 half of one call's uplink went out as silence. Deliveries of
+// serialBatchFrames or more switch the pump to steady pacing: a 20 ms tick feeds
+// the module up to one batch ahead of its credits, and the phone gets the batch
+// at the pace it was spoken. Frame-by-frame delivery is paced as before.
 
 const (
 	serialFrameBytes = 320 // 20 ms
 	serialLeadFrames = 4   // uplink written ahead of the module's downlink
 	serialSinkFrames = 50  // downlink queued for a slow listener (1 s)
 	serialUpFrames   = 3   // uplink queued from the listener (blocking write)
+
+	serialFrame       = 20 * time.Millisecond
+	serialBatchFrames = 6                      // 120 ms: above scheduling jitter, below one 4 KiB transfer (12.8 frames)
+	serialBatchWindow = 5 * time.Millisecond   // reads this close together are one delivery
+	serialBatchMax    = 20                     // 400 ms: the most the uplink runs ahead of the credits
+	serialUpWait      = 20 * time.Millisecond  // how long credits wait for a listener that is writing
+	serialUpIdle      = 100 * time.Millisecond // a listener that wrote nothing for this long is idle
 )
+
+// serialBatchHold is how long steady pacing outlasts the last batch.
+var serialBatchHold = 10 * time.Second
 
 var errSerialClosed = errors.New("串口语音已关闭")
 
@@ -189,7 +207,7 @@ func serialRoute(action string) error {
 		serialSession.Unlock()
 		if pump != nil {
 			pump.close()
-			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load())
+			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最大一批=%d 等帧=%d", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.batchMax.Load(), pump.waited.Load())
 		}
 		return nil
 	}
@@ -197,29 +215,36 @@ func serialRoute(action string) error {
 }
 
 type serialPump struct {
-	port   io.ReadWriteCloser
-	credit chan struct{}
-	up     chan []byte
-	done   chan struct{}
-	once   sync.Once
+	port io.ReadWriteCloser
+	wake chan struct{} // the module sent frames: credits for the writer
+	up   chan []byte
+	done chan struct{}
+	once sync.Once
+	hold time.Duration
 
 	mu   sync.Mutex
 	sink chan []byte
 	err  error
 
+	// slack is how far the uplink may run ahead of the credits: 0 while the
+	// module delivers frame by frame, otherwise the largest recent batch.
+	slack   atomic.Int64
+	lastUp  atomic.Int64 // UnixNano of the listener's last queued frame
+	writers atomic.Int32 // listener writes waiting for room
+
 	framesIn, framesOut, silent, dropped atomic.Uint64
+	batches, batchMax, waited            atomic.Uint64
 }
 
 func startSerialPump(port io.ReadWriteCloser) *serialPump {
 	p := &serialPump{
-		port:   port,
-		credit: make(chan struct{}, serialSinkFrames),
-		up:     make(chan []byte, serialUpFrames),
-		done:   make(chan struct{}),
+		port: port,
+		wake: make(chan struct{}, 1),
+		up:   make(chan []byte, serialUpFrames),
+		done: make(chan struct{}),
+		hold: serialBatchHold,
 	}
-	for i := 0; i < serialLeadFrames; i++ {
-		p.credit <- struct{}{}
-	}
+	p.wake <- struct{}{} // write the lead at once
 	go p.readLoop()
 	go p.writeLoop()
 	return p
@@ -228,23 +253,66 @@ func startSerialPump(port io.ReadWriteCloser) *serialPump {
 func (p *serialPump) readLoop() {
 	buf := make([]byte, 4096)
 	pending := make([]byte, 0, 2*len(buf))
+	var deliveredAt, batchAt time.Time
+	delivery := 0
 	for {
 		n, err := p.port.Read(buf)
 		pending = append(pending, buf[:n]...)
+		if frames := len(pending) / serialFrameBytes; frames > 0 {
+			now := time.Now()
+			if now.Sub(deliveredAt) > serialBatchWindow {
+				delivery = 0
+			}
+			deliveredAt = now
+			delivery += frames
+			// Decide before handing out the frames, so the writer and the
+			// listener already treat this delivery as a batch.
+			p.noteDelivery(delivery, frames, now, &batchAt)
+		}
+		woke := false
 		for len(pending) >= serialFrameBytes {
 			frame := make([]byte, serialFrameBytes)
 			copy(frame, pending)
 			pending = append(pending[:0], pending[serialFrameBytes:]...)
 			p.framesIn.Add(1)
 			p.deliver(frame)
+			woke = true
+		}
+		if woke {
 			select {
-			case p.credit <- struct{}{}:
+			case p.wake <- struct{}{}:
 			default:
 			}
 		}
 		if err != nil {
 			p.fail(fmt.Errorf("串口读取结束: %w", err))
 			return
+		}
+	}
+}
+
+// noteDelivery switches steady pacing on when a delivery reaches batch size
+// and off again once no batch has come for the hold time. Only readLoop calls it.
+func (p *serialPump) noteDelivery(delivery, frames int, now time.Time, batchAt *time.Time) {
+	old := p.slack.Load()
+	if delivery < serialBatchFrames {
+		if old > 0 && now.Sub(*batchAt) > p.hold {
+			p.slack.Store(0)
+			log.Print("串口语音恢复逐帧到达，按模块节拍收发")
+		}
+		return
+	}
+	*batchAt = now
+	if delivery-frames < serialBatchFrames {
+		p.batches.Add(1)
+	}
+	if uint64(delivery) > p.batchMax.Load() {
+		p.batchMax.Store(uint64(delivery))
+	}
+	if s := min(int64(delivery), serialBatchMax); s > old {
+		p.slack.Store(s)
+		if old == 0 {
+			log.Printf("串口语音成批到达（一次 %d 帧），上下行改为匀速", delivery)
 		}
 	}
 }
@@ -265,24 +333,66 @@ func (p *serialPump) deliver(frame []byte) {
 
 func (p *serialPump) writeLoop() {
 	silence := make([]byte, serialFrameBytes)
+	tick := time.NewTicker(serialFrame)
+	defer tick.Stop()
+	var written uint64
 	for {
+		ticked := false
 		select {
 		case <-p.done:
 			return
-		case <-p.credit:
+		case <-p.wake:
+		case <-tick.C:
+			ticked = true
 		}
-		b := silence
-		select {
-		case b = <-p.up:
-		default:
-			p.silent.Add(1)
+		// Every frame from the module lets one frame go back, plus the lead.
+		// Between batches the tick keeps feeding the module, one frame at a
+		// time and never more than slack frames ahead of the credits.
+		target := serialLeadFrames + p.framesIn.Load()
+		if s := uint64(p.slack.Load()); ticked && s > 0 && written >= target && written < target+s {
+			target = written + 1
 		}
-		if _, err := p.port.Write(b); err != nil {
-			p.fail(fmt.Errorf("串口写入结束: %w", err))
-			return
+		var deadline time.Time
+		for written < target {
+			if _, err := p.port.Write(p.nextUp(silence, &deadline)); err != nil {
+				p.fail(fmt.Errorf("串口写入结束: %w", err))
+				return
+			}
+			written++
+			p.framesOut.Add(1)
 		}
-		p.framesOut.Add(1)
 	}
+}
+
+// nextUp returns the listener's next frame, or silence. A listener that is
+// writing gets until the deadline to deliver: after a batch the module takes
+// many frames at once, and they must carry the phone's audio, not silence.
+// The deadline is shared by one round of writes, so a stalled listener costs
+// at most serialUpWait.
+func (p *serialPump) nextUp(silence []byte, deadline *time.Time) []byte {
+	select {
+	case b := <-p.up:
+		return b
+	default:
+	}
+	if p.writers.Load() > 0 || time.Since(time.Unix(0, p.lastUp.Load())) < serialUpIdle {
+		if deadline.IsZero() {
+			*deadline = time.Now().Add(serialUpWait)
+		}
+		if wait := time.Until(*deadline); wait > 0 {
+			timer := time.NewTimer(wait)
+			defer timer.Stop()
+			select {
+			case b := <-p.up:
+				p.waited.Add(1)
+				return b
+			case <-timer.C:
+			case <-p.done:
+			}
+		}
+	}
+	p.silent.Add(1)
+	return silence
 }
 
 func (p *serialPump) fail(err error) {
@@ -319,6 +429,7 @@ type serialListener struct {
 	closed chan struct{}
 	once   sync.Once
 	cur    []byte
+	due    time.Time // earliest hand-over of the next frame while pacing
 }
 
 func (p *serialPump) attach() (*serialListener, error) {
@@ -355,10 +466,38 @@ func (l *serialListener) Read(b []byte) (int, error) {
 		case <-l.pump.done:
 			return 0, io.EOF
 		}
+		if !l.pace() {
+			l.cur = nil
+			return 0, io.EOF
+		}
 	}
 	n := copy(b, l.cur)
 	l.cur = l.cur[n:]
 	return n, nil
+}
+
+// pace hands a batch from the module on at the speed it was spoken, so the
+// phone's playback buffer gets a steady stream instead of quarter-second bursts
+// it would overflow. Frame-by-frame delivery passes straight through, and a
+// backlog beyond the slack goes at once so the delay stays bounded. It reports
+// false when the listener or the pump closed while it waited.
+func (l *serialListener) pace() bool {
+	now := time.Now()
+	if s := l.pump.slack.Load(); s > 0 && int64(len(l.sink)) < s && now.Before(l.due) {
+		timer := time.NewTimer(l.due.Sub(now))
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-l.closed:
+			return false
+		case <-l.pump.done:
+			return false
+		}
+		l.due = l.due.Add(serialFrame)
+		return true
+	}
+	l.due = now.Add(serialFrame)
+	return true
 }
 
 func (l *serialListener) Write(b []byte) (int, error) {
@@ -373,8 +512,11 @@ func (l *serialListener) Write(b []byte) (int, error) {
 	}
 	frame := make([]byte, len(b))
 	copy(frame, b)
+	l.pump.writers.Add(1)
+	defer l.pump.writers.Add(-1)
 	select {
 	case l.pump.up <- frame:
+		l.pump.lastUp.Store(time.Now().UnixNano())
 		return len(b), nil
 	case <-l.closed:
 		return 0, io.ErrClosedPipe

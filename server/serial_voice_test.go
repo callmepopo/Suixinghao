@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -23,6 +24,7 @@ type fakeSerialPort struct {
 	closes  atomic.Int32
 	mu      sync.Mutex
 	writes  [][]byte
+	times   []time.Time
 }
 
 func newFakeSerialPort() *fakeSerialPort {
@@ -54,6 +56,7 @@ func (port *fakeSerialPort) Write(frame []byte) (int, error) {
 		return 0, io.ErrClosedPipe
 	default:
 		port.writes = append(port.writes, bytes.Clone(frame))
+		port.times = append(port.times, time.Now())
 		return len(frame), nil
 	}
 }
@@ -213,6 +216,208 @@ func TestSerialPumpFrameAssembly(t *testing.T) {
 	port.checkUplink(t, pump, nil, nil, nil, nil)
 	if len(listener.sink) != 0 || len(listener.cur) != 0 || pump.dropped.Load() != 0 {
 		t.Fatal("unexpected extra or dropped downlink audio")
+	}
+}
+
+// The phone keeps writing while the module asks for a whole batch at once:
+// every frame of the batch must carry the phone's audio, none silence.
+func TestSerialPumpBatchCarriesListenerAudio(t *testing.T) {
+	port, pump, listener := newSerialTestCall(t)
+	const batch = 10
+	frames := make([][]byte, batch)
+	for index := range frames {
+		frames[index] = serialTestFrame(byte(index + 1))
+	}
+	written := make(chan error, 1)
+	go func() {
+		for _, frame := range frames {
+			if _, err := listener.Write(frame); err != nil {
+				written <- err
+				return
+			}
+		}
+		written <- nil
+	}()
+	deadline := time.Now().Add(serialTestTimeout)
+	for len(pump.up) < serialUpFrames && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+	port.feed(t, bytes.Repeat(serialTestFrame(0xAA), batch))
+	want := serialLeadFrames + batch
+	for pump.framesOut.Load() < uint64(want) && time.Now().Before(deadline) {
+		runtime.Gosched()
+	}
+	port.mu.Lock()
+	if len(port.writes) < want {
+		port.mu.Unlock()
+		t.Fatalf("writes=%d, want at least %d", len(port.writes), want)
+	}
+	for index, frame := range frames {
+		if !bytes.Equal(port.writes[serialLeadFrames+index], frame) {
+			port.mu.Unlock()
+			t.Fatalf("uplink frame %d of the batch is not the phone's audio", index)
+		}
+	}
+	port.mu.Unlock()
+	select {
+	case err := <-written:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(serialTestTimeout):
+		t.Fatal("the phone's writes were not all taken")
+	}
+}
+
+// 12-15: the module handed its audio over in 4 KiB USB transfers, a quarter
+// second at a time. The phone's audio must keep flowing, never be replaced by
+// silence, and the far end must reach the phone at the pace it was spoken.
+func TestSerialPumpSteadyAcrossBatches(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real-time pacing test")
+	}
+	const transfer, batches = 4096, 8
+	const batchEvery = 256 * time.Millisecond
+	port := newFakeSerialPort()
+	pump := startSerialPump(port)
+	t.Cleanup(pump.close)
+	listener := attachSerialListener(t, pump)
+	start := time.Now()
+	settled, end := start.Add(3*batchEvery+50*time.Millisecond), start.Add(batches*batchEvery)
+
+	stream := make([]byte, batches*transfer)
+	for index := range stream {
+		stream[index] = byte(index % 251)
+	}
+	moduleDone := make(chan error, 1)
+	go func() {
+		for index := range batches {
+			time.Sleep(time.Until(start.Add(time.Duration(index+1) * batchEvery)))
+			select {
+			case port.input <- stream[index*transfer : (index+1)*transfer]:
+			case <-time.After(serialTestTimeout):
+				moduleDone <- errors.New("pump did not read module audio")
+				return
+			}
+		}
+		moduleDone <- nil
+	}()
+
+	// The phone side as runAudio drives it: real-time frames at most 120 ms
+	// ahead, each Write blocking while the uplink queue is full.
+	var blockedMax atomic.Int64
+	phoneDone := make(chan struct{})
+	go func() {
+		defer close(phoneDone)
+		for id := uint32(1); ; id++ {
+			if ahead := time.Duration(id)*serialFrame - time.Since(start); ahead > 120*time.Millisecond {
+				time.Sleep(ahead - 100*time.Millisecond)
+			}
+			frame := bytes.Repeat([]byte{0x11}, serialFrameBytes)
+			binary.LittleEndian.PutUint32(frame, id)
+			began := time.Now()
+			if _, err := listener.Write(frame); err != nil {
+				return
+			}
+			if blocked := int64(time.Since(began)); began.After(settled) && began.Before(end) && blocked > blockedMax.Load() {
+				blockedMax.Store(blocked)
+			}
+		}
+	}()
+
+	var arrivals []time.Time
+	var received []byte
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		frame := make([]byte, serialFrameBytes)
+		for {
+			if _, err := io.ReadFull(listener, frame); err != nil {
+				return
+			}
+			arrivals = append(arrivals, time.Now())
+			received = append(received, frame...)
+		}
+	}()
+
+	if err := <-moduleDone; err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(batchEvery)
+	listener.Close()
+	<-phoneDone
+	<-readDone
+	pump.close()
+
+	if blocked := time.Duration(blockedMax.Load()); blocked > 100*time.Millisecond {
+		t.Errorf("phone audio stalled %v in one write after the first batches", blocked)
+	}
+	port.mu.Lock()
+	silence := make([]byte, serialFrameBytes)
+	var last uint32
+	var previous time.Time
+	checked := 0
+	for index, frame := range port.writes {
+		at := port.times[index]
+		if at.After(settled) && at.Before(end) {
+			if bytes.Equal(frame, silence) {
+				t.Errorf("uplink frame %d at %v is silence", index, at.Sub(start))
+				break
+			}
+			if gap := at.Sub(previous); gap > 100*time.Millisecond {
+				t.Errorf("uplink paused %v before frame %d at %v", gap, index, at.Sub(start))
+				break
+			}
+			checked++
+		}
+		if !bytes.Equal(frame, silence) {
+			id := binary.LittleEndian.Uint32(frame)
+			if last != 0 && id != last+1 {
+				t.Errorf("uplink frame %d carries phone frame %d after %d", index, id, last)
+				break
+			}
+			last = id
+		}
+		previous = at
+	}
+	port.mu.Unlock()
+	if checked < 40 {
+		t.Errorf("only %d uplink frames between settling and the last batch", checked)
+	}
+
+	if len(received) < (batches-1)*transfer || !bytes.Equal(received, stream[:len(received)]) {
+		t.Fatalf("downlink: %d of %d bytes, or altered", len(received), len(stream))
+	}
+	for index := 3; index < len(arrivals); index++ {
+		if arrivals[index-3].After(settled) && arrivals[index].Sub(arrivals[index-3]) < 30*time.Millisecond {
+			t.Fatalf("downlink frames %d-%d reached the phone within %v: batch not paced", index-3, index, arrivals[index].Sub(arrivals[index-3]))
+		}
+	}
+}
+
+// Steady pacing ends once batches stop, and returns frame-by-frame pacing.
+func TestSerialPumpBatchModeEnds(t *testing.T) {
+	oldHold := serialBatchHold
+	serialBatchHold = 30 * time.Millisecond
+	t.Cleanup(func() { serialBatchHold = oldHold })
+	port, pump, listener := newSerialTestCall(t)
+	batch := serialTestFrame(1)
+	port.feed(t, bytes.Repeat(batch, 8))
+	for range 8 {
+		checkSerialRead(t, beginSerialRead(listener, 320), batch, nil)
+	}
+	if got := pump.slack.Load(); got != 8 {
+		t.Fatalf("slack=%d after a batch of 8, want 8", got)
+	}
+	time.Sleep(serialBatchHold + 20*time.Millisecond)
+	single := serialTestFrame(2)
+	port.feed(t, single)
+	checkSerialRead(t, beginSerialRead(listener, 320), single, nil)
+	if got := pump.slack.Load(); got != 0 {
+		t.Fatalf("slack=%d after the hold, want 0", got)
+	}
+	if pump.batches.Load() != 1 || pump.batchMax.Load() != 8 {
+		t.Fatalf("batches=%d max=%d, want 1 and 8", pump.batches.Load(), pump.batchMax.Load())
 	}
 }
 
