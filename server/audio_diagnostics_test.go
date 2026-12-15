@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/gorilla/websocket"
 	"log"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -111,8 +112,25 @@ func TestStreamMetadataCompatibilityWithoutHardware(t *testing.T) {
 	key := "audio-local-test-with-enough-length"
 	sessions.Store(key, time.Now().Add(time.Minute))
 	defer sessions.Delete(key)
-	srv := httptest.NewServer(routes())
+	// The stream handler polls callFlag until it returns; the restore above
+	// must wait for it. httptest does not wait for hijacked connections.
+	var handlers sync.WaitGroup
+	h := routes()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handlers.Add(1)
+		defer handlers.Done()
+		h.ServeHTTP(w, r)
+	}))
 	defer srv.Close()
+	defer func() {
+		returned := make(chan struct{})
+		go func() { handlers.Wait(); close(returned) }()
+		select {
+		case <-returned:
+		case <-time.After(5 * time.Second):
+			t.Error("audio stream handler still running after the client closed")
+		}
+	}()
 	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/voice-test/stream"
 	c, resp, err := websocket.DefaultDialer.Dial(url, map[string][]string{"Authorization": {"Bearer invalid-test-session-long-enough"}})
 	if err == nil {
