@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -270,12 +271,19 @@ func TestSerialPumpBatchCarriesListenerAudio(t *testing.T) {
 }
 
 // 12-15: the module handed its audio over in 4 KiB USB transfers, a quarter
-// second at a time. The phone's audio must keep flowing, never be replaced by
-// silence, and the far end must reach the phone at the pace it was spoken.
+// second at a time, whole or in a few pieces. The phone's audio must keep
+// flowing, never be replaced by silence, and the far end must reach the phone
+// at the pace it was spoken.
 func TestSerialPumpSteadyAcrossBatches(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-time pacing test")
 	}
+	for _, pieces := range []int{1, 4} {
+		t.Run(fmt.Sprintf("pieces%d", pieces), func(t *testing.T) { checkSerialBatches(t, pieces) })
+	}
+}
+
+func checkSerialBatches(t *testing.T, pieces int) {
 	const transfer, batches = 4096, 8
 	const batchEvery = 256 * time.Millisecond
 	port := newFakeSerialPort()
@@ -293,11 +301,22 @@ func TestSerialPumpSteadyAcrossBatches(t *testing.T) {
 	go func() {
 		for index := range batches {
 			time.Sleep(time.Until(start.Add(time.Duration(index+1) * batchEvery)))
-			select {
-			case port.input <- stream[index*transfer : (index+1)*transfer]:
-			case <-time.After(serialTestTimeout):
-				moduleDone <- errors.New("pump did not read module audio")
-				return
+			chunk := stream[index*transfer : (index+1)*transfer]
+			size := len(chunk) / pieces
+			for part := range pieces {
+				piece := chunk[part*size:]
+				if part < pieces-1 {
+					piece = piece[:size]
+				}
+				if part > 0 {
+					time.Sleep(10 * time.Millisecond)
+				}
+				select {
+				case port.input <- piece:
+				case <-time.After(serialTestTimeout):
+					moduleDone <- errors.New("pump did not read module audio")
+					return
+				}
 			}
 		}
 		moduleDone <- nil
@@ -395,29 +414,32 @@ func TestSerialPumpSteadyAcrossBatches(t *testing.T) {
 	}
 }
 
-// Steady pacing ends once batches stop, and returns frame-by-frame pacing.
+// Steady pacing starts after a gap the lead cannot cover and ends once such
+// gaps stop.
 func TestSerialPumpBatchModeEnds(t *testing.T) {
 	oldHold := serialBatchHold
 	serialBatchHold = 30 * time.Millisecond
 	t.Cleanup(func() { serialBatchHold = oldHold })
 	port, pump, listener := newSerialTestCall(t)
-	batch := serialTestFrame(1)
-	port.feed(t, bytes.Repeat(batch, 8))
-	for range 8 {
-		checkSerialRead(t, beginSerialRead(listener, 320), batch, nil)
+	feed := func(value byte) {
+		t.Helper()
+		frame := serialTestFrame(value)
+		port.feed(t, frame)
+		checkSerialRead(t, beginSerialRead(listener, 320), frame, nil)
 	}
-	if got := pump.slack.Load(); got != 8 {
-		t.Fatalf("slack=%d after a batch of 8, want 8", got)
+	feed(1)
+	time.Sleep(150 * time.Millisecond)
+	feed(2)
+	if got := pump.slack.Load(); got < 5 || got > serialBatchMax {
+		t.Fatalf("slack=%d after a 150 ms gap, want about 8", got)
 	}
-	time.Sleep(serialBatchHold + 20*time.Millisecond)
-	single := serialTestFrame(2)
-	port.feed(t, single)
-	checkSerialRead(t, beginSerialRead(listener, 320), single, nil)
+	time.Sleep(serialBatchHold + 20*time.Millisecond) // shorter than serialBatchGap
+	feed(3)
 	if got := pump.slack.Load(); got != 0 {
 		t.Fatalf("slack=%d after the hold, want 0", got)
 	}
-	if pump.batches.Load() != 1 || pump.batchMax.Load() != 8 {
-		t.Fatalf("batches=%d max=%d, want 1 and 8", pump.batches.Load(), pump.batchMax.Load())
+	if pump.batches.Load() != 1 || pump.gapMax.Load() < 150 {
+		t.Fatalf("batches=%d longest gap=%dms, want 1 and at least 150", pump.batches.Load(), pump.gapMax.Load())
 	}
 }
 

@@ -22,13 +22,14 @@ import (
 // The module paces the call: every frame it sends lets one frame go back, plus a
 // small lead, so the uplink follows the module's clock rather than the host's.
 //
-// At times the module hands its audio over in whole USB transfers (4 KiB, a
-// quarter second) instead of frame by frame. Frame-for-frame pacing then stalls
-// the phone's audio for a quarter second and asks for a dozen frames at once;
-// on 12-15 half of one call's uplink went out as silence. Deliveries of
-// serialBatchFrames or more switch the pump to steady pacing: a 20 ms tick feeds
-// the module up to one batch ahead of its credits, and the phone gets the batch
-// at the pace it was spoken. Frame-by-frame delivery is paced as before.
+// At times the module hands its audio over in batches, 0.2-0.26 s apart (one
+// 4 KiB USB transfer, sometimes in a few pieces), instead of frame by frame.
+// Frame-for-frame pacing then stalls the phone's audio for the whole gap and
+// asks for a dozen frames at once; on 12-15 half of one call's uplink went out
+// as silence. A gap of serialBatchGap or more switches the pump to steady
+// pacing: a 20 ms tick feeds the module up to one gap's worth of frames ahead of
+// its credits, and the phone gets each batch at the pace it was spoken.
+// Frame-by-frame delivery is paced as before.
 
 const (
 	serialFrameBytes = 320 // 20 ms
@@ -36,15 +37,14 @@ const (
 	serialSinkFrames = 50  // downlink queued for a slow listener (1 s)
 	serialUpFrames   = 3   // uplink queued from the listener (blocking write)
 
-	serialFrame       = 20 * time.Millisecond
-	serialBatchFrames = 6                      // 120 ms: above scheduling jitter, below one 4 KiB transfer (12.8 frames)
-	serialBatchWindow = 5 * time.Millisecond   // reads this close together are one delivery
-	serialBatchMax    = 20                     // 400 ms: the most the uplink runs ahead of the credits
-	serialUpWait      = 20 * time.Millisecond  // how long credits wait for a listener that is writing
-	serialUpIdle      = 100 * time.Millisecond // a listener that wrote nothing for this long is idle
+	serialFrame    = 20 * time.Millisecond
+	serialBatchGap = 100 * time.Millisecond // longer than the lead covers; frame-by-frame gaps are about 20 ms
+	serialBatchMax = 16                     // 320 ms: the most the uplink runs ahead of the credits
+	serialUpWait   = 20 * time.Millisecond  // how long credits wait for a listener that is writing
+	serialUpIdle   = 100 * time.Millisecond // a listener that wrote nothing for this long is idle
 )
 
-// serialBatchHold is how long steady pacing outlasts the last batch.
+// serialBatchHold is how long steady pacing outlasts the last batch gap.
 var serialBatchHold = 10 * time.Second
 
 var errSerialClosed = errors.New("串口语音已关闭")
@@ -207,7 +207,7 @@ func serialRoute(action string) error {
 		serialSession.Unlock()
 		if pump != nil {
 			pump.close()
-			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最大一批=%d 等帧=%d", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.batchMax.Load(), pump.waited.Load())
+			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最长间隔=%dms 等帧=%d", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.gapMax.Load(), pump.waited.Load())
 		}
 		return nil
 	}
@@ -227,13 +227,13 @@ type serialPump struct {
 	err  error
 
 	// slack is how far the uplink may run ahead of the credits: 0 while the
-	// module delivers frame by frame, otherwise the largest recent batch.
+	// module delivers frame by frame, otherwise the longest recent gap in frames.
 	slack   atomic.Int64
 	lastUp  atomic.Int64 // UnixNano of the listener's last queued frame
 	writers atomic.Int32 // listener writes waiting for room
 
 	framesIn, framesOut, silent, dropped atomic.Uint64
-	batches, batchMax, waited            atomic.Uint64
+	batches, gapMax, waited              atomic.Uint64 // gapMax in ms
 }
 
 func startSerialPump(port io.ReadWriteCloser) *serialPump {
@@ -253,21 +253,19 @@ func startSerialPump(port io.ReadWriteCloser) *serialPump {
 func (p *serialPump) readLoop() {
 	buf := make([]byte, 4096)
 	pending := make([]byte, 0, 2*len(buf))
-	var deliveredAt, batchAt time.Time
-	delivery := 0
+	var lastAt, batchAt time.Time
 	for {
 		n, err := p.port.Read(buf)
 		pending = append(pending, buf[:n]...)
-		if frames := len(pending) / serialFrameBytes; frames > 0 {
-			now := time.Now()
-			if now.Sub(deliveredAt) > serialBatchWindow {
-				delivery = 0
-			}
-			deliveredAt = now
-			delivery += frames
+		if len(pending) >= serialFrameBytes {
 			// Decide before handing out the frames, so the writer and the
-			// listener already treat this delivery as a batch.
-			p.noteDelivery(delivery, frames, now, &batchAt)
+			// listener already treat this delivery as a batch. The first
+			// delivery has no gap: the port may hold audio from before it opened.
+			now := time.Now()
+			if !lastAt.IsZero() {
+				p.noteGap(now.Sub(lastAt), now, &batchAt)
+			}
+			lastAt = now
 		}
 		woke := false
 		for len(pending) >= serialFrameBytes {
@@ -291,11 +289,12 @@ func (p *serialPump) readLoop() {
 	}
 }
 
-// noteDelivery switches steady pacing on when a delivery reaches batch size
-// and off again once no batch has come for the hold time. Only readLoop calls it.
-func (p *serialPump) noteDelivery(delivery, frames int, now time.Time, batchAt *time.Time) {
+// noteGap switches steady pacing on when the module's audio arrives after a
+// gap the lead cannot cover, and off again once no such gap has come for the
+// hold time. Only readLoop calls it.
+func (p *serialPump) noteGap(gap time.Duration, now time.Time, batchAt *time.Time) {
 	old := p.slack.Load()
-	if delivery < serialBatchFrames {
+	if gap < serialBatchGap {
 		if old > 0 && now.Sub(*batchAt) > p.hold {
 			p.slack.Store(0)
 			log.Print("串口语音恢复逐帧到达，按模块节拍收发")
@@ -303,16 +302,14 @@ func (p *serialPump) noteDelivery(delivery, frames int, now time.Time, batchAt *
 		return
 	}
 	*batchAt = now
-	if delivery-frames < serialBatchFrames {
-		p.batches.Add(1)
+	p.batches.Add(1)
+	if ms := uint64(gap.Milliseconds()); ms > p.gapMax.Load() {
+		p.gapMax.Store(ms)
 	}
-	if uint64(delivery) > p.batchMax.Load() {
-		p.batchMax.Store(uint64(delivery))
-	}
-	if s := min(int64(delivery), serialBatchMax); s > old {
+	if s := min(int64((gap+serialFrame-1)/serialFrame), serialBatchMax); s > old {
 		p.slack.Store(s)
 		if old == 0 {
-			log.Printf("串口语音成批到达（一次 %d 帧），上下行改为匀速", delivery)
+			log.Printf("串口语音隔 %d ms 才到一批，上下行改为匀速", gap.Milliseconds())
 		}
 	}
 }
