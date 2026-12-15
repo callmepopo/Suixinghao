@@ -26,6 +26,11 @@ type fakeSerialPort struct {
 	mu      sync.Mutex
 	writes  [][]byte
 	times   []time.Time
+
+	// Set before the pump starts: from stallFrom on, the port takes no data
+	// for stallFor out of every stallEvery, as the EC20 did on 12-15.
+	stallFrom            time.Time
+	stallEvery, stallFor time.Duration
 }
 
 func newFakeSerialPort() *fakeSerialPort {
@@ -50,6 +55,9 @@ func (port *fakeSerialPort) Read(buf []byte) (int, error) {
 }
 
 func (port *fakeSerialPort) Write(frame []byte) (int, error) {
+	if !port.stall() {
+		return 0, io.ErrClosedPipe
+	}
 	port.mu.Lock()
 	defer port.mu.Unlock()
 	select {
@@ -60,6 +68,25 @@ func (port *fakeSerialPort) Write(frame []byte) (int, error) {
 		port.times = append(port.times, time.Now())
 		return len(frame), nil
 	}
+}
+
+// stall waits out a stall window; it reports false if the port closes meanwhile.
+func (port *fakeSerialPort) stall() bool {
+	if port.stallEvery == 0 {
+		return true
+	}
+	since := time.Since(port.stallFrom)
+	if since < 0 {
+		return true
+	}
+	if phase := since % port.stallEvery; phase < port.stallFor {
+		select {
+		case <-time.After(port.stallFor - phase):
+		case <-port.closed:
+			return false
+		}
+	}
+	return true
 }
 
 func (port *fakeSerialPort) Close() error {
@@ -130,6 +157,60 @@ func attachSerialListener(t *testing.T, pump *serialPump) *serialListener {
 	}
 	t.Cleanup(func() { listener.Close() })
 	return listener
+}
+
+// serialPhone writes numbered real-time frames as runAudio does: at most 120 ms
+// ahead, each Write blocking while the uplink queue is full. It keeps the
+// longest Write that began between from and to.
+type serialPhone struct {
+	blockedMax atomic.Int64
+	done       chan struct{}
+}
+
+func startSerialPhone(listener *serialListener, start, from, to time.Time) *serialPhone {
+	phone := &serialPhone{done: make(chan struct{})}
+	go func() {
+		defer close(phone.done)
+		for id := uint32(1); ; id++ {
+			if ahead := time.Duration(id)*serialFrame - time.Since(start); ahead > 120*time.Millisecond {
+				time.Sleep(ahead - 100*time.Millisecond)
+			}
+			frame := bytes.Repeat([]byte{0x11}, serialFrameBytes)
+			binary.LittleEndian.PutUint32(frame, id)
+			began := time.Now()
+			if _, err := listener.Write(frame); err != nil {
+				return
+			}
+			if blocked := int64(time.Since(began)); began.After(from) && began.Before(to) && blocked > phone.blockedMax.Load() {
+				phone.blockedMax.Store(blocked)
+			}
+		}
+	}()
+	return phone
+}
+
+// serialEar reads the listener's downlink until it closes; read its fields
+// after done.
+type serialEar struct {
+	arrivals []time.Time
+	received []byte
+	done     chan struct{}
+}
+
+func startSerialEar(listener *serialListener) *serialEar {
+	ear := &serialEar{done: make(chan struct{})}
+	go func() {
+		defer close(ear.done)
+		frame := make([]byte, serialFrameBytes)
+		for {
+			if _, err := io.ReadFull(listener, frame); err != nil {
+				return
+			}
+			ear.arrivals = append(ear.arrivals, time.Now())
+			ear.received = append(ear.received, frame...)
+		}
+	}()
+	return ear
 }
 
 func newSerialTestCall(t *testing.T) (*fakeSerialPort, *serialPump, *serialListener) {
@@ -322,53 +403,19 @@ func checkSerialBatches(t *testing.T, pieces int) {
 		moduleDone <- nil
 	}()
 
-	// The phone side as runAudio drives it: real-time frames at most 120 ms
-	// ahead, each Write blocking while the uplink queue is full.
-	var blockedMax atomic.Int64
-	phoneDone := make(chan struct{})
-	go func() {
-		defer close(phoneDone)
-		for id := uint32(1); ; id++ {
-			if ahead := time.Duration(id)*serialFrame - time.Since(start); ahead > 120*time.Millisecond {
-				time.Sleep(ahead - 100*time.Millisecond)
-			}
-			frame := bytes.Repeat([]byte{0x11}, serialFrameBytes)
-			binary.LittleEndian.PutUint32(frame, id)
-			began := time.Now()
-			if _, err := listener.Write(frame); err != nil {
-				return
-			}
-			if blocked := int64(time.Since(began)); began.After(settled) && began.Before(end) && blocked > blockedMax.Load() {
-				blockedMax.Store(blocked)
-			}
-		}
-	}()
-
-	var arrivals []time.Time
-	var received []byte
-	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		frame := make([]byte, serialFrameBytes)
-		for {
-			if _, err := io.ReadFull(listener, frame); err != nil {
-				return
-			}
-			arrivals = append(arrivals, time.Now())
-			received = append(received, frame...)
-		}
-	}()
-
+	phone := startSerialPhone(listener, start, settled, end)
+	ear := startSerialEar(listener)
 	if err := <-moduleDone; err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(batchEvery)
 	listener.Close()
-	<-phoneDone
-	<-readDone
+	<-phone.done
+	<-ear.done
 	pump.close()
+	arrivals, received := ear.arrivals, ear.received
 
-	if blocked := time.Duration(blockedMax.Load()); blocked > 100*time.Millisecond {
+	if blocked := time.Duration(phone.blockedMax.Load()); blocked > 100*time.Millisecond {
 		t.Errorf("phone audio stalled %v in one write after the first batches", blocked)
 	}
 	port.mu.Lock()
@@ -411,6 +458,67 @@ func checkSerialBatches(t *testing.T, pieces int) {
 		if arrivals[index-3].After(settled) && arrivals[index].Sub(arrivals[index-3]) < 30*time.Millisecond {
 			t.Fatalf("downlink frames %d-%d reached the phone within %v: batch not paced", index-3, index, arrivals[index].Sub(arrivals[index-3]))
 		}
+	}
+}
+
+// 12-15: on most EC20 dial-out calls the port took no uplink audio for
+// 0.17-0.4 s about every quarter second, while the downlink kept coming frame by
+// frame. The phone's audio must keep flowing on time and reach the port whole:
+// in order and without silence.
+func TestSerialPumpPortStall(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real-time pacing test")
+	}
+	const frames = 100 // 2 s of module audio, frame by frame
+	port := newFakeSerialPort()
+	start := time.Now()
+	port.stallFrom, port.stallEvery, port.stallFor = start.Add(150*time.Millisecond), 250*time.Millisecond, 200*time.Millisecond
+	pump := startSerialPump(port)
+	t.Cleanup(pump.close)
+	port.checkUplink(t, pump) // the lead goes out before the phone writes
+	listener := attachSerialListener(t, pump)
+	end := start.Add(frames * serialFrame)
+	phone := startSerialPhone(listener, start, start.Add(100*time.Millisecond), end)
+	ear := startSerialEar(listener)
+
+	for index := range frames {
+		time.Sleep(time.Until(start.Add(time.Duration(index+1) * serialFrame)))
+		port.feed(t, serialTestFrame(byte(index)))
+	}
+	want := uint64(serialLeadFrames + frames)
+	for deadline := time.Now().Add(serialTestTimeout); pump.framesOut.Load() < want && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	listener.Close()
+	<-phone.done
+	<-ear.done
+	pump.close()
+
+	if blocked := time.Duration(phone.blockedMax.Load()); blocked > 60*time.Millisecond {
+		t.Errorf("phone audio stalled %v in one write while the port stalled", blocked)
+	}
+	if got := pump.framesOut.Load(); got != want {
+		t.Errorf("port took %d frames, want lead and credits %d", got, want)
+	}
+	if got := pump.silent.Load(); got != serialLeadFrames {
+		t.Errorf("silent=%d, want only the %d lead frames", got, serialLeadFrames)
+	}
+	port.mu.Lock()
+	var last uint32
+	for index, frame := range port.writes[serialLeadFrames:] {
+		if id := binary.LittleEndian.Uint32(frame); id != last+1 {
+			t.Errorf("uplink frame %d carries phone frame %d after %d", index+serialLeadFrames, id, last)
+			break
+		} else {
+			last = id
+		}
+	}
+	port.mu.Unlock()
+	if pump.stalls.Load() < 4 || pump.stallMax.Load() < 100 {
+		t.Errorf("stalls=%d longest=%dms, want the port stalls counted", pump.stalls.Load(), pump.stallMax.Load())
+	}
+	if got := len(ear.received) / serialFrameBytes; got < frames-1 {
+		t.Errorf("phone heard %d of %d downlink frames", got, frames)
 	}
 }
 

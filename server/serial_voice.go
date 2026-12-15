@@ -22,26 +22,33 @@ import (
 // The module paces the call: every frame it sends lets one frame go back, plus a
 // small lead, so the uplink follows the module's clock rather than the host's.
 //
-// At times the module hands its audio over in batches, 0.2-0.26 s apart (one
-// 4 KiB USB transfer, sometimes in a few pieces), instead of frame by frame.
-// Frame-for-frame pacing then stalls the phone's audio for the whole gap and
-// asks for a dozen frames at once; on 12-15 half of one call's uplink went out
-// as silence. A gap of serialBatchGap or more switches the pump to steady
-// pacing: a 20 ms tick feeds the module up to one gap's worth of frames ahead of
-// its credits, and the phone gets each batch at the pace it was spoken.
-// Frame-by-frame delivery is paced as before.
+// On most EC20 dial-out calls of 12-15 the port stopped taking uplink audio for
+// 0.17-0.4 s about every quarter second, while its downlink kept coming frame
+// by frame. With the write inline, each stall held up the phone's audio and
+// then asked for a dozen frames at once; half of one call's uplink went out as
+// silence. The port write therefore runs behind a queue: credits take the
+// phone's frames on time, and the queue catches up when the port takes data
+// again.
+//
+// The module may also hand its audio over in batches (seen at call start). A gap
+// of serialBatchGap or more switches the pump to steady pacing: a 20 ms tick
+// feeds the module up to one gap's worth of frames ahead of its credits, and the
+// phone gets each batch at the pace it was spoken. Frame-by-frame delivery is
+// paced as before.
 
 const (
 	serialFrameBytes = 320 // 20 ms
 	serialLeadFrames = 4   // uplink written ahead of the module's downlink
 	serialSinkFrames = 50  // downlink queued for a slow listener (1 s)
 	serialUpFrames   = 3   // uplink queued from the listener (blocking write)
+	serialOutFrames  = 50  // credited uplink queued for a stalled port (1 s)
 
 	serialFrame    = 20 * time.Millisecond
 	serialBatchGap = 100 * time.Millisecond // longer than the lead covers; frame-by-frame gaps are about 20 ms
 	serialBatchMax = 16                     // 320 ms: the most the uplink runs ahead of the credits
 	serialUpWait   = 20 * time.Millisecond  // how long credits wait for a listener that is writing
 	serialUpIdle   = 100 * time.Millisecond // a listener that wrote nothing for this long is idle
+	serialStall    = 60 * time.Millisecond  // a port write this slow counts as a stall
 )
 
 // serialBatchHold is how long steady pacing outlasts the last batch gap.
@@ -207,7 +214,7 @@ func serialRoute(action string) error {
 		serialSession.Unlock()
 		if pump != nil {
 			pump.close()
-			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最长间隔=%dms 等帧=%d", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.gapMax.Load(), pump.waited.Load())
+			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最长间隔=%dms 等帧=%d 写入卡顿=%d 最长卡顿=%dms", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.gapMax.Load(), pump.waited.Load(), pump.stalls.Load(), pump.stallMax.Load())
 		}
 		return nil
 	}
@@ -218,6 +225,7 @@ type serialPump struct {
 	port io.ReadWriteCloser
 	wake chan struct{} // the module sent frames: credits for the writer
 	up   chan []byte
+	out  chan []byte // credited uplink on its way to the port
 	done chan struct{}
 	once sync.Once
 	hold time.Duration
@@ -234,6 +242,7 @@ type serialPump struct {
 
 	framesIn, framesOut, silent, dropped atomic.Uint64
 	batches, gapMax, waited              atomic.Uint64 // gapMax in ms
+	stalls, stallMax                     atomic.Uint64 // stallMax in ms
 }
 
 func startSerialPump(port io.ReadWriteCloser) *serialPump {
@@ -241,12 +250,14 @@ func startSerialPump(port io.ReadWriteCloser) *serialPump {
 		port: port,
 		wake: make(chan struct{}, 1),
 		up:   make(chan []byte, serialUpFrames),
+		out:  make(chan []byte, serialOutFrames),
 		done: make(chan struct{}),
 		hold: serialBatchHold,
 	}
 	p.wake <- struct{}{} // write the lead at once
 	go p.readLoop()
 	go p.writeLoop()
+	go p.portLoop()
 	return p
 }
 
@@ -351,11 +362,36 @@ func (p *serialPump) writeLoop() {
 		}
 		var deadline time.Time
 		for written < target {
-			if _, err := p.port.Write(p.nextUp(silence, &deadline)); err != nil {
-				p.fail(fmt.Errorf("串口写入结束: %w", err))
+			frame := p.nextUp(silence, &deadline)
+			select {
+			case p.out <- frame:
+			case <-p.done:
 				return
 			}
 			written++
+		}
+	}
+}
+
+// portLoop writes the credited uplink. The port may stop taking data for a
+// while; the queue keeps that from holding up the credits and the phone.
+func (p *serialPump) portLoop() {
+	for {
+		select {
+		case <-p.done:
+			return
+		case frame := <-p.out:
+			began := time.Now()
+			if _, err := p.port.Write(frame); err != nil {
+				p.fail(fmt.Errorf("串口写入结束: %w", err))
+				return
+			}
+			if took := time.Since(began); took >= serialStall {
+				p.stalls.Add(1)
+				if ms := uint64(took.Milliseconds()); ms > p.stallMax.Load() {
+					p.stallMax.Store(ms)
+				}
+			}
 			p.framesOut.Add(1)
 		}
 	}
