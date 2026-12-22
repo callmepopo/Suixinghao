@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,6 +36,11 @@ import (
 // feeds the module up to one gap's worth of frames ahead of its credits, and the
 // phone gets each batch at the pace it was spoken. Frame-by-frame delivery is
 // paced as before.
+//
+// On the same dial-out calls whose uplink stalls, the module's downlink is also
+// shifted by one byte for the whole call, and every sample is heard as loud
+// noise (EC20, 12-15 and 12-22). serialSkew tells from the audio itself; the
+// read loop mutes a suspect frame and drops one byte once a second one follows.
 
 const (
 	serialFrameBytes = 320 // 20 ms
@@ -214,7 +220,7 @@ func serialRoute(action string) error {
 		serialSession.Unlock()
 		if pump != nil {
 			pump.close()
-			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最长间隔=%dms 等帧=%d 写入卡顿=%d 最长卡顿=%dms", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.gapMax.Load(), pump.waited.Load(), pump.stalls.Load(), pump.stallMax.Load())
+			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最长间隔=%dms 等帧=%d 写入卡顿=%d 最长卡顿=%dms 对齐=%d 对齐静音帧=%d 奇数到货=%d", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.gapMax.Load(), pump.waited.Load(), pump.stalls.Load(), pump.stallMax.Load(), pump.realigned.Load(), pump.muted.Load(), pump.oddReads.Load())
 		}
 		return nil
 	}
@@ -243,6 +249,7 @@ type serialPump struct {
 	framesIn, framesOut, silent, dropped atomic.Uint64
 	batches, gapMax, waited              atomic.Uint64 // gapMax in ms
 	stalls, stallMax                     atomic.Uint64 // stallMax in ms
+	realigned, muted, oddReads           atomic.Uint64
 }
 
 func startSerialPump(port io.ReadWriteCloser) *serialPump {
@@ -265,9 +272,16 @@ func (p *serialPump) readLoop() {
 	buf := make([]byte, 4096)
 	pending := make([]byte, 0, 2*len(buf))
 	var lastAt, batchAt time.Time
+	suspect, skip := false, 0
 	for {
 		n, err := p.port.Read(buf)
+		if n%2 == 1 {
+			p.oddReads.Add(1)
+		}
 		pending = append(pending, buf[:n]...)
+		if skip > 0 && len(pending) > 0 {
+			pending, skip = append(pending[:0], pending[1:]...), 0
+		}
 		if len(pending) >= serialFrameBytes {
 			// Decide before handing out the frames, so the writer and the
 			// listener already treat this delivery as a batch. The first
@@ -284,6 +298,26 @@ func (p *serialPump) readLoop() {
 			copy(frame, pending)
 			pending = append(pending[:0], pending[serialFrameBytes:]...)
 			p.framesIn.Add(1)
+			switch serialSkew(frame) {
+			case 1:
+				if suspect {
+					suspect = false
+					if len(pending) > 0 {
+						pending = append(pending[:0], pending[1:]...)
+					} else {
+						skip = 1
+					}
+					if p.realigned.Add(1) == 1 {
+						log.Printf("串口语音错开一个字节，第 %d 帧起已对齐（奇数长度到货 %d 次）", p.framesIn.Load()+1, p.oddReads.Load())
+					}
+				} else {
+					suspect = true
+				}
+				clear(frame)
+				p.muted.Add(1)
+			case -1:
+				suspect = false
+			}
 			p.deliver(frame)
 			woke = true
 		}
@@ -298,6 +332,59 @@ func (p *serialPump) readLoop() {
 			return
 		}
 	}
+}
+
+// serialSkew judges one frame of 16-bit little-endian audio: 1 if it is shifted
+// by one byte, -1 if it is not, 0 if the frame does not tell. Quiet audio shows
+// it by where the sign bytes (00 or FF) sit; louder audio by how much smoother
+// speech is from sample to sample than its shifted copy, which is close to
+// white noise.
+func serialSkew(frame []byte) int {
+	var low, high int // bytes other than 00/FF in the low and high positions
+	negative := 0     // FF in the low position: the sign byte of shifted quiet audio
+	for i, b := range frame {
+		if i%2 == 0 && b == 0xff {
+			negative++
+		}
+		if b != 0 && b != 0xff {
+			if i%2 == 0 {
+				low++
+			} else {
+				high++
+			}
+		}
+	}
+	switch {
+	case low == 0 && high >= 8 && negative >= 8: // round loud samples have 00 here, never FF
+		return 1
+	case high == 0 && low >= 8:
+		return -1
+	case low < 8 || high < 8:
+		return 0
+	}
+	roughness := func(b []byte) float64 {
+		var sum, step, last float64
+		for i := 0; i+1 < len(b); i += 2 {
+			v := float64(int16(uint16(b[i]) | uint16(b[i+1])<<8))
+			sum += math.Abs(v)
+			if i > 0 {
+				step += math.Abs(v - last)
+			}
+			last = v
+		}
+		if sum == 0 {
+			return 0
+		}
+		return step / sum
+	}
+	asIs, shifted := roughness(frame), roughness(frame[1:])
+	switch {
+	case asIs > 1.1 && asIs < 1.55 && shifted < 0.7: // white noise is 1.33 to 1.41, high tones above
+		return 1
+	case shifted > 1.1 && asIs < 0.7:
+		return -1
+	}
+	return 0
 }
 
 // noteGap switches steady pacing on when the module's audio arrives after a

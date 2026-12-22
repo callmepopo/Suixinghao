@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -298,6 +300,102 @@ func TestSerialPumpFrameAssembly(t *testing.T) {
 	port.checkUplink(t, pump, nil, nil, nil, nil)
 	if len(listener.sink) != 0 || len(listener.cur) != 0 || pump.dropped.Load() != 0 {
 		t.Fatal("unexpected extra or dropped downlink audio")
+	}
+}
+
+// speechLike is a voiced tone with overtones; level scales it from room noise
+// to a loud voice.
+func speechLike(samples int, level float64) []byte {
+	out := make([]byte, 0, 2*samples)
+	for i := range samples {
+		x := 2 * math.Pi * float64(i) / 8000
+		v := level * (0.6*math.Sin(180*x) + 0.3*math.Sin(410*x+1) + 0.1*math.Sin(930*x+2))
+		out = binary.LittleEndian.AppendUint16(out, uint16(int16(v)))
+	}
+	return out
+}
+
+func TestSerialSkew(t *testing.T) {
+	for _, level := range []float64{12, 100, 900, 9000, 30000} {
+		audio := speechLike(200, level)
+		if got := serialSkew(audio[:serialFrameBytes]); got != -1 {
+			t.Errorf("level %v: aligned speech judged %d", level, got)
+		}
+		if got := serialSkew(audio[1 : serialFrameBytes+1]); got != 1 {
+			t.Errorf("level %v: shifted speech judged %d", level, got)
+		}
+	}
+	if got := serialSkew(make([]byte, serialFrameBytes)); got != 0 {
+		t.Errorf("silence judged %d", got)
+	}
+	// Key tones, tones up to the edge of the telephone band, and noise are not skew.
+	for _, low := range []float64{697, 770, 852, 941} {
+		for _, high := range []float64{1209, 1336, 1477, 1633} {
+			for _, level := range []float64{40, 1000, 3000, 8000, 16000} {
+				key := []byte{}
+				for i := range serialFrameBytes / 2 {
+					x := 2 * math.Pi * float64(i) / 8000
+					key = binary.LittleEndian.AppendUint16(key, uint16(int16(level*(math.Sin(low*x)+math.Sin(high*x)))))
+				}
+				if serialSkew(key) == 1 {
+					t.Fatalf("clean key tone %v+%v at level %v judged skewed", low, high, level)
+				}
+			}
+		}
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	for hz := 100.0; hz < 4000; hz += 25 {
+		for _, level := range []float64{40, 300, 3000, 10000, 32000} {
+			tone, noise := []byte{}, []byte{}
+			for i := range serialFrameBytes / 2 {
+				tone = binary.LittleEndian.AppendUint16(tone, uint16(int16(level*math.Sin(2*math.Pi*hz*float64(i)/8000))))
+				noise = binary.LittleEndian.AppendUint16(noise, uint16(int16(level*(2*random.Float64()-1))))
+			}
+			if serialSkew(tone) == 1 || serialSkew(noise) == 1 {
+				t.Fatalf("clean %v Hz tone or noise at level %v judged skewed", hz, level)
+			}
+		}
+	}
+}
+
+// A stream that starts one byte off must be heard as speech, never as noise,
+// however the bytes are split into reads.
+func TestSerialPumpRealignsShiftedStream(t *testing.T) {
+	const frames = 20
+	audio := speechLike(frames*serialFrameBytes/2, 9000)
+	for _, test := range []struct {
+		name  string
+		lead  int // stray bytes ahead of the audio
+		chunk int
+		want  uint64
+	}{{"shifted", 1, 320, 1}, {"shifted, odd first read", 1, 321, 1}, {"aligned", 0, 320, 0}} {
+		t.Run(test.name, func(t *testing.T) {
+			port, pump, listener := newSerialTestCall(t)
+			stream := append(make([]byte, test.lead), audio...)
+			for len(stream) > 0 {
+				n := min(test.chunk, len(stream))
+				port.feed(t, stream[:n])
+				stream = stream[n:]
+			}
+			total := (test.lead + len(audio) - int(test.want)) / serialFrameBytes
+			got := make([]byte, 0, len(audio))
+			for range total {
+				buf := make([]byte, serialFrameBytes)
+				if _, err := io.ReadFull(listener, buf); err != nil {
+					t.Fatal(err)
+				}
+				if serialSkew(buf) == 1 {
+					t.Fatal("a shifted frame reached the listener")
+				}
+				got = append(got, buf...)
+			}
+			if tail := got[3*serialFrameBytes:]; !bytes.Contains(audio, tail) {
+				t.Fatal("audio after realigning differs from what the module sent")
+			}
+			if n := pump.realigned.Load(); n != test.want {
+				t.Fatalf("realigned %d times, want %d", n, test.want)
+			}
+		})
 	}
 }
 
