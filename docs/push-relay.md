@@ -113,4 +113,4 @@ python3 scripts/sync-relay-ledger.py --ledger <私有JSON> --material <私有网
 
 新旧官方入口共用对应环境授权库，凭证不绑定域名；NAS自动授权会核对保存的endpoint。因此迁移已有自动授权须在确认官方别名等价、电话空闲并备份后，同时调整该环境URL配置与私有relay-auto状态中的endpoint，保留原seed、credential、grant_id及期限，不修改另一环境。不能直接将凭证迁移到其他人的中继。
 
-新入口经Cloudflare代理，使用HTTPS、禁缓存及接口限流，API不能弹浏览器人机验证。旧直连入口保留，不能宣称源站IP完全隐藏。域名及配置验收不替代真实锁屏送达测试。App代码、版本及签名无需改动。
+新入口经Cloudflare代理，使用HTTPS、禁缓存及接口限流，API不能弹浏览器人机验证。经 Cloudflare 接入用于保护中继服务器。域名及配置验收不替代真实锁屏送达测试。App代码、版本及签名无需改动。

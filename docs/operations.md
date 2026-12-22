@@ -45,7 +45,7 @@ App 0.2.3 不要求升级服务端：NAS 不通时断开、短信未读角标和
 | HTTP403/网页声道失败 | HTTPS来源/Host/端口、Cookie、代理WebSocket升级及SSE缓冲 |
 | 注册成功但无声（QDC507） | 精确模块内核、root ADB目标、资源SHA、ALSA设备；注册不证明音频路由 |
 | 一接通就挂断或无声（EC20） | `service.log` 里“串口语音声音口”是否找到、是否有“串口语音打开失败”；`VOICE_WEB_AUDIO_MODE` 是否为 `serial`；手工指定过 `VOICE_WEB_SERIAL_INTERFACE` 的，核对是否与现在的 USB 口一致，或直接删掉改为自动识别 |
-| 手机前台可用但无锁屏来电 | sandbox/production、签名topic、推送授权/设备token；官方中继已在运行；NAS到中继是否超时，中国大陆网络见[部署说明](../deploy/unraid/README.md#服务0114默认官方中继) |
+| 手机前台可用但无锁屏来电 | sandbox/production、签名topic、推送授权/设备token；官方中继已在运行；NAS到中继是否超时，中国大陆网络见[部署说明](../deploy/unraid/README.md#6-锁屏推送和中继) |
 | 提交短信但未送达 | 上游限流/提交状态、SIM服务与接收者确认；避免重复提交 |
 
 向GitHub报问题只提供版本、平台/内核、脱敏状态与复现步骤，禁止上传完整配置、接口原响应、号码、短信、录音、签名文件或日志原包。
@@ -101,4 +101,4 @@ build45拨号约15秒超时后，先核对本次是否收到session_activated、
 
 新旧官方入口共用对应环境授权库，凭证不绑定域名；NAS自动授权会核对保存的endpoint。因此迁移已有自动授权须在确认官方别名等价、电话空闲并备份后，同时调整该环境URL配置与私有relay-auto状态中的endpoint，保留原seed、credential、grant_id及期限，不修改另一环境。不能直接将凭证迁移到其他人的中继。
 
-新入口经Cloudflare代理，使用HTTPS、禁缓存及接口限流，API不能弹浏览器人机验证。旧直连入口保留，不能宣称源站IP完全隐藏。域名及配置验收不替代真实锁屏送达测试。App代码、版本及签名无需改动。
+新入口经Cloudflare代理，使用HTTPS、禁缓存及接口限流，API不能弹浏览器人机验证。经 Cloudflare 接入用于保护中继服务器。域名及配置验收不替代真实锁屏送达测试。App代码、版本及签名无需改动。

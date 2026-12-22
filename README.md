@@ -14,7 +14,7 @@
 
 服务端0.1.14/build15新增默认官方中继，并保留0.1.13起的授权重新申请功能：允许用户主动解除后保留同一NAS实例身份重新申请，并在现有官方App中再次确认；旧凭据永久失效，发布者管理员撤销仍不可自行恢复。当时的安装包见[server-v0.1.14](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.14)，最新服务端见上方 server-v0.1.17。**已注册的中继域名继续可用，原凭证与授权不因新域名上线失效。新的默认中继地址是 `sxhpush.jphr.cc`；升级保留已有显式配置及自动授权原地址，不自动迁移。**
 
-[自动推送：前提与开通步骤](docs/automatic-push.md) · [部署指南](deploy/unraid/README.md) · [iOS 客户端](ios/README.md) · [接口规范](docs/API.md) · [已知限制](docs/limitations.md) · [问题反馈](https://github.com/callmepopo/Suixinghao/issues)
+[自动推送：前提与开通步骤](docs/automatic-push.md) · [部署手册（给 AI 执行）](deploy/unraid/README.md) · [iOS 客户端](ios/README.md) · [接口规范](docs/API.md) · [已知限制](docs/limitations.md) · [问题反馈](https://github.com/callmepopo/Suixinghao/issues)
 
 ## 先选硬件
 
@@ -77,13 +77,32 @@
 
 ## 开始使用
 
-1. 按[先选硬件](#先选硬件)决定用哪种模块，再阅读 [硬件与依赖](docs/hardware.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。宿主已验证 **Unraid 7.3.4 / 7.4.1**（使用系统自带驱动），6.12 系列为历史基线。只有已验证环境可以按本方案使用；驱动包由原来源取得，本仓库不分发固件或驱动二进制。
-2. 按 [Unraid 部署说明](deploy/unraid/README.md) 配置 HiDeck（固定 2.1.23）、模块（A. EC20 或 B. DJI，二选一）、服务和 HTTPS 反代。模板中的凭据均由部署者自行设置。
-3. 在 `https://voice.example.org/voice-test/` 测试网页电话；通过 `/voice-test/app-access/` 登录并签发一把设备专用 App Key。
-4. 安装发布者提供的官方App（自行签名者参考[iOS构建说明](ios/README.md)），填写根地址 `https://voice.example.org` 和自己的 Key。地址不要包含 `/voice-test/`，也不是 Unraid 管理接口。
+需要准备：一块模块和能打电话的 SIM 卡、一台能插 USB 的 NAS（**只验证过 Unraid 7.3.4／7.4.1，x86_64**；其他系统没有验证过）、一个能从外网访问的 HTTPS 域名、一部 iPhone 或 iPad。
 
-5. 按[自动推送前提与步骤](docs/automatic-push.md)在NAS申请、App确认。已有手工凭据继续使用，不会自动迁移。
-只检查源码、预览页面不需要硬件，参见 [服务端说明](server/README.md) 和 [iOS 说明](ios/README.md)。正式部署涉及设备和驱动写入，务必先核对支持环境并按分步说明执行。
+### 让 AI 帮你部署（推荐）
+
+[部署手册](deploy/unraid/README.md)是写给 AI 执行的：先检测你的 NAS 和模块，再一步步安装、核对、验收。把下面这段话发给能操作你 NAS 的 AI（如 Claude Code、Codex）：
+
+```text
+请帮我在 NAS 上部署“随行号”。先完整阅读这份部署手册，再严格按它执行：
+https://github.com/callmepopo/Suixinghao/blob/main/deploy/unraid/README.md
+我的 NAS：<型号和系统版本>
+我的模块：<移远 EC20 / DJI QDC507>
+我的域名和反代：<例如 voice.example.org，Nginx Proxy Manager>
+NAS 所在地区：<例如中国大陆>；可用代理：<地址，没有就写无>
+要求：先做只读检测并告诉我结论；向模块写入设置、改动我已有的配置、重启、打电话或发短信之前先问我；
+不要在对话里显示密码、App Key、手机号和 IMEI；没有验证过的项目如实写“未验证”。
+```
+
+需要你本人完成的只有几件事：签发 App Key 并填进 App、在 App 里确认开通推送、打一通电话听声音。
+
+### 关于锁屏推送和中继
+
+锁屏来电和短信提醒要经过官方推送中继，它只转发“有来电／有短信”的通知，不经过通话声音和短信内容。中继服务器在美国，并经 Cloudflare 保护，**从中国大陆的 NAS 直接访问可能超时，导致漏掉锁屏提醒**。遇到这种情况，需要让 NAS 通过代理访问中继（建议用美国节点），只在手机上开代理没有用。检测和设置方法见[部署手册第 6 节](deploy/unraid/README.md#6-锁屏推送和中继)。App 打开时的电话和短信直接连你的 NAS，不受影响。
+
+### 自己动手
+
+同样按[部署手册](deploy/unraid/README.md)执行，部署前先读[硬件与依赖](docs/hardware.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。本仓库不分发固件或驱动二进制，自行签名 App 的参考 [iOS 构建说明](ios/README.md)。只检查源码、预览页面不需要硬件，参见[服务端说明](server/README.md)。
 
 ## 仓库目录
 
