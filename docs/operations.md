@@ -43,7 +43,8 @@ App 0.2.3 不要求升级服务端：NAS 不通时断开、短信未读角标和
 | health可达，设备不可用 | HiDeck健康、设备ID、统一AT占用、USB枚举；不立即写硬件配置 |
 | HTTP401 | App Key是否已撤销、是否错用电话会话、短期会话是否重启失效 |
 | HTTP403/网页声道失败 | HTTPS来源/Host/端口、Cookie、代理WebSocket升级及SSE缓冲 |
-| 注册成功但无声 | 精确模块内核、root ADB目标、资源SHA、ALSA设备；注册不证明音频路由 |
+| 注册成功但无声（QDC507） | 精确模块内核、root ADB目标、资源SHA、ALSA设备；注册不证明音频路由 |
+| 一接通就挂断或无声（EC20） | `service.log` 里“串口语音声音口”是否找到、是否有“串口语音打开失败”；`VOICE_WEB_AUDIO_MODE` 是否为 `serial`；手工指定过 `VOICE_WEB_SERIAL_INTERFACE` 的，核对是否与现在的 USB 口一致，或直接删掉改为自动识别 |
 | 手机前台可用但无锁屏来电 | sandbox/production、签名topic、推送授权/设备token；官方中继已在运行；NAS到中继是否超时，中国大陆网络见[部署说明](../deploy/unraid/README.md#服务0114默认官方中继) |
 | 提交短信但未送达 | 上游限流/提交状态、SIM服务与接收者确认；避免重复提交 |
 

@@ -1,6 +1,6 @@
 # Suixinghao Support / 随行号技术支持
 
-Suixinghao (随行号) is a free, community-maintained project for connecting an iPhone to the user's own compatible DJI cellular module and NAS. The maintainer provides the NAS software source, iOS client and official notification relay for free technical sharing. There are no paid accounts, subscriptions, feature purchases or paid relay plans. Users supply their own hardware and SIM/mobile plan; any carrier charges are paid directly to their carrier.
+Suixinghao (随行号) is a free, community-maintained project for connecting an iPhone to the user's own compatible cellular module (Quectel EC20 recommended, DJI QDC507 as an alternative) and NAS. The maintainer provides the NAS software source, iOS client and official notification relay for free technical sharing. There are no paid accounts, subscriptions, feature purchases or paid relay plans. Users supply their own hardware and SIM/mobile plan; any carrier charges are paid directly to their carrier.
 
 ## Contact the maintainer
 
@@ -8,7 +8,7 @@ For app, NAS software or official relay questions, bugs and support requests, **
 
 Include the app version/build, NAS software version, iOS version, what you expected, what happened and steps to reproduce. For connection or notification problems, include the error text and whether the problem affects foreground use, background use or a locked screen. Redact screenshots before posting.
 
-Support is provided by a volunteer maintainer; response times are not guaranteed. This project is independent of DJI, Apple, NAS vendors and mobile carriers. For hardware purchases, SIM plans or carrier billing, contact the relevant provider.
+Support is provided by a volunteer maintainer; response times are not guaranteed. This project is independent of Quectel, DJI, Apple, NAS vendors and mobile carriers. For hardware purchases, SIM plans or carrier billing, contact the relevant provider.
 
 ## Common questions
 
@@ -23,7 +23,7 @@ GitHub issues are public. Do not post App Keys, passwords, server addresses, pus
 
 ## 中文求助说明
 
-随行号是免费、由爱好者维护的技术分享项目。用户自行准备兼容 DJI 模块、NAS 和 SIM 卡；维护者免费提供 NAS 软件代码、随行号客户端及官方通知中继，不销售账号、订阅、功能解锁或付费中继服务。硬件及运营商费用由用户自行承担。
+随行号是免费、由爱好者维护的技术分享项目。用户自行准备兼容的 4G 模块（推荐移远 EC20，备选 DJI QDC507）、NAS 和 SIM 卡；维护者免费提供 NAS 软件代码、随行号客户端及官方通知中继，不销售账号、订阅、功能解锁或付费中继服务。硬件及运营商费用由用户自行承担。
 
 **[点击这里向维护者求助](https://github.com/callmepopo/Suixinghao/issues/new)**：登录免费 GitHub 账号，填写问题标题、使用步骤、预期结果和实际现象后提交，维护者会在同一问题下回复。请附 App 版本／构建号、NAS 软件版本和 iOS 版本；也可先[查看已有问答](https://github.com/callmepopo/Suixinghao/issues)。志愿维护不承诺固定响应时间。
 
