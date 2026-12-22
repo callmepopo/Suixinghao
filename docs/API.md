@@ -1,6 +1,6 @@
 # 随行号服务 API v1
 
-适用服务端 0.1.18（`server/Version.xcconfig`）。路径保留 `/voice-test/` 以兼容现有客户端；服务根地址示例为 `https://voice.example.org`。本规范描述服务实际契约，示例内容全部合成/占位。配置入口见 [部署](../deploy/unraid/README.md)。
+适用服务端 0.2.0（`server/Version.xcconfig`）。路径保留 `/voice-test/` 以兼容现有客户端；服务根地址示例为 `https://voice.example.org`。本规范描述服务实际契约，示例内容全部合成/占位。配置入口见 [部署](../deploy/unraid/README.md)。
 
 ## 地址、凭据与通用规则
 
@@ -17,7 +17,7 @@ App 只填写 HTTPS 根地址与管理员签发的 App Key，客户端拼接以�
 
 常见状态码：400 参数/格式错误；401 凭据失效或权限凭据类型不符；403 来源拒绝；404 未开放路径/对象不存在；405 方法错误；409 通话所有权、状态或资源冲突；413 请求过大；429 上游限流；502 上游失败/响应不完整；503 凭据或持久化暂不可用。错误可能为空或纯文本，不保证统一 JSON 错误结构；调用方先判断状态码。
 
-`GET /voice-test/health` 无认证，返回 `{"ok":true,"version":"0.1.18","source_commit":"<git-commit>"}`；version为服务端产品版本（0.1.0起，早期日期编号如202610094已停用），source_commit在构建时有值才出现。ok只表明进程可响应，不代表模块在线、SIM就绪或实际声音正常。
+`GET /voice-test/health` 无认证，返回 `{"ok":true,"version":"0.2.0","source_commit":"<git-commit>"}`；version为服务端产品版本（0.1.0起，早期日期编号如202610094已停用），source_commit在构建时有值才出现。ok只表明进程可响应，不代表模块在线、SIM就绪或实际声音正常。
 
 ## 登录、会话与 Key 生命周期
 
@@ -88,10 +88,10 @@ GET recording返回 `{"enabled":false}`；POST同JSON返回当前开关，仅影
 
 | 方法 / 路径 | 参数/响应 |
 |---|---|
-| GET `/app/devices` | 对象 `{"devices":[...],"device_limit":...}`；服务端0.1.18起devices只含本服务配置的设备（`VOICE_WEB_DEVICE_ID`），HiDeck管的其他设备不出现；每个设备含id/name/running/healthy/modem等上游字段，客户端可忽略device_limit和未知字段；响应可能含SIM/设备标识，不能整包写日志 |
-| GET `/app/sms/contacts` | 可选device_id、limit、before_ts；返回SMSContact数组，按last_timestamp倒序；服务端0.1.18起去掉属于HiDeck其他设备的联系人（卡不在任何设备里的历史联系人保留），返回条数可能少于limit |
+| GET `/app/devices` | 对象 `{"devices":[...],"device_limit":...}`；服务端0.2.0起devices只含本服务配置的设备（`VOICE_WEB_DEVICE_ID`），HiDeck管的其他设备不出现；每个设备含id/name/running/healthy/modem等上游字段，客户端可忽略device_limit和未知字段；响应可能含SIM/设备标识，不能整包写日志 |
+| GET `/app/sms/contacts` | 可选device_id、limit、before_ts；返回SMSContact数组，按last_timestamp倒序；服务端0.2.0起去掉属于HiDeck其他设备的联系人（卡不在任何设备里的历史联系人保留），返回条数可能少于limit |
 | GET `/app/sms/thread` | 必填peer，加iccid或device_id/imsi选择器；limit、before_ts、before_id分页；返回SMSMessage数组，timestamp/id倒序 |
-| POST `/app/sms/send` | 仅device_id/phone/message；正文≤32KiB；phone/message必填；200为上游提交成功；服务端0.1.18起device_id须为本服务设备，否则400，省略时由服务端补上。phone原样转给上游：固定版本HiDeck把6位以上号码一律编码为国际号码，国内手机号须带`+86`（App自动补），11位裸号会被当成以1开头的国际号码而发不到；6位及以下纯数字短号码按原样发送 |
+| POST `/app/sms/send` | 仅device_id/phone/message；正文≤32KiB；phone/message必填；200为上游提交成功；服务端0.2.0起device_id须为本服务设备，否则400，省略时由服务端补上。phone原样转给上游：固定版本HiDeck把6位以上号码一律编码为国际号码，国内手机号须带`+86`（App自动补），11位裸号会被当成以1开头的国际号码而发不到；6位及以下纯数字短号码按原样发送 |
 | PATCH `/app/sms/thread` | query仅业务必需iccid/peer；JSON `{"through_id":12}` 正整数，正文≤128字节 |
 
 查询实际只转发device_id/peer/iccid/imsi/limit/before_ts/before_id，其他参数不会到上游。上游联系人支持before_peer，但当前本服务未转发，不应宣称完整同时间戳分页。limit默认50、上游最多200，App会话当前最多显示最近100条。before_ts使用RFC3339；thread可同时用before_ts与before_id避免同时间戳跳页。iccid不能与device_id/imsi同时用；thread优先使用列表中原样返回的iccid和peer。国际号码+必须URL编码为%2B。contacts的iccid/imsi兼容参数不代表独立卡片筛选能力，以device_id筛选为准。

@@ -10,9 +10,9 @@
 
 > **App 0.2.3（build 84）** 已通过外部 TestFlight 审核，外部测试组可直接更新；同一构建已于 2026-12-22 提交 App Store 正式审核，通过后自动上架。0.2.3 在通知里直接显示短信验证码，新增短信未读角标、NAS 不通时也能断开、服务端有新版本提示。[App 0.2.3 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.3)
 
-> **服务端 0.1.18（build 32）** 已发布：[server-v0.1.18](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.18)。**新增支持移远 EC20**，通话没有 DJI 模块的周期断声；换 USB 口不用改配置；拔插或更换 SIM 卡后自动恢复；通话录音总量上限可配置。现有 DJI 部署可直接升级，设置不用改。上一版 [server-v0.1.17](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.17) 支持通知显示验证码和 Unraid 7.3.4／7.4.1。
+> **服务端 0.2.0（build 33）** 已发布：[server-v0.2.0](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.2.0)。**新增支持移远 EC20**，通话没有 DJI 模块的周期断声；换 USB 口不用改配置；拔插或更换 SIM 卡后自动恢复；通话录音总量上限可配置。现有 DJI 部署可直接升级，设置不用改。上一版 [server-v0.1.17](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.17) 支持通知显示验证码和 Unraid 7.3.4／7.4.1。
 
-服务端0.1.14/build15新增默认官方中继，并保留0.1.13起的授权重新申请功能：允许用户主动解除后保留同一NAS实例身份重新申请，并在现有官方App中再次确认；旧凭据永久失效，发布者管理员撤销仍不可自行恢复。当时的安装包见[server-v0.1.14](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.14)，最新服务端见上方 server-v0.1.18。**已注册的中继域名继续可用，原凭证与授权不因新域名上线失效。新的默认中继地址是 `sxhpush.jphr.cc`；升级保留已有显式配置及自动授权原地址，不自动迁移。**
+服务端0.1.14/build15新增默认官方中继，并保留0.1.13起的授权重新申请功能：允许用户主动解除后保留同一NAS实例身份重新申请，并在现有官方App中再次确认；旧凭据永久失效，发布者管理员撤销仍不可自行恢复。当时的安装包见[server-v0.1.14](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.14)，最新服务端见上方 server-v0.2.0。**已注册的中继域名继续可用，原凭证与授权不因新域名上线失效。新的默认中继地址是 `sxhpush.jphr.cc`；升级保留已有显式配置及自动授权原地址，不自动迁移。**
 
 [自动推送：前提与开通步骤](docs/automatic-push.md) · [部署手册（给 AI 执行）](deploy/unraid/README.md) · [iOS 客户端](ios/README.md) · [接口规范](docs/API.md) · [已知限制](docs/limitations.md) · [问题反馈](https://github.com/callmepopo/Suixinghao/issues)
 
@@ -26,7 +26,7 @@
 | 短信、验证码、来电提醒、1 分钟内的短通话 | 正常 | 正常 |
 | 大致价格 | 约 50 元（插卡＋带 SIM 卡槽的 USB 转接板） | 100 多元 |
 | 部署难度 | 较低：改一项模块设置，配置里写明串口模式 | 较高：需要 ADB root 权限、三个模块驱动文件、声音路由脚本和播放录音工具 |
-| 服务端版本 | 0.1.18 及以上 | 各版本均支持 |
+| 服务端版本 | 0.2.0 及以上 | 各版本均支持 |
 | 已验证范围 | 只有 `EC20CEFAG`（固件 `EC20CEFAGR08A03M4G`）＋中国移动卡 | `Baiwang` 版本，长期使用 |
 
 价格是维护者 2026-12 了解到的大致水平，以实际购买为准。

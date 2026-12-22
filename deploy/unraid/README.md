@@ -98,7 +98,7 @@ DEV=sim1                             # 给模块起的设备 ID：小写字母�
 
 ### 3.1 取得服务程序
 
-从 [Releases](https://github.com/callmepopo/Suixinghao/releases) 找最新的 `server-v*`，下载 `suixinghao-server-*-linux-amd64.tar.gz` 和 `SHA256SUMS.txt`。**EC20 需要 0.1.18 或更高版本**；中国大陆的 NAS 直接从 GitHub 下载可能极慢或中断，可以用电脑或代理下载好再复制过去。没有合适的发布包时，按[服务 README](../../server/README.md) 从源码构建。
+从 [Releases](https://github.com/callmepopo/Suixinghao/releases) 找最新的 `server-v*`，下载 `suixinghao-server-*-linux-amd64.tar.gz` 和 `SHA256SUMS.txt`。**EC20 需要 0.2.0 或更高版本**；中国大陆的 NAS 直接从 GitHub 下载可能极慢或中断，可以用电脑或代理下载好再复制过去。没有合适的发布包时，按[服务 README](../../server/README.md) 从源码构建。
 
 ```sh
 mkdir -p "$SXH/release" && cd "$SXH/release"     # 把两个文件下载到这里
@@ -204,7 +204,7 @@ chmod 600 "$SXH/service.env"
 
 ### A. 移远 EC20（推荐）
 
-需要服务端 0.1.18 及以上。不需要 ADB、声卡工具、驱动文件和路由脚本。
+需要服务端 0.2.0 及以上。不需要 ADB、声卡工具、驱动文件和路由脚本。
 
 1. **核对型号和固件**（只读）：
 
@@ -279,7 +279,7 @@ chmod 600 "$SXH/service.env"
 svc() { VOICE_WEB_DATA_DIR=$SXH bash "$SXH/service.sh" "$1"; }
 svc start; sleep 3; svc status                                                    # 预期：running
 A=$(sed -n 's/^VOICE_WEB_ADDR=//p' "$SXH/service.env")
-curl -s "http://$A/voice-test/health"                                             # 预期：{"ok":true,...,"version":"0.1.18"} 或更高
+curl -s "http://$A/voice-test/health"                                             # 预期：{"ok":true,...,"version":"0.2.0"} 或更高
 curl -s -o /dev/null -w '%{http_code}\n' "http://$A/voice-test/app-access/"       # 预期：200
 curl -s -o /dev/null -w '%{http_code}\n' "http://$A/voice-test/app-keys"          # 预期：403（未登录被拒绝，说明鉴权生效）
 tail -n 20 "$SXH/service.log"
@@ -291,7 +291,7 @@ EC20 的日志里应有 `串口语音声音口: 1-9:1.1 /dev/ttyUSB5`（数字�
 |---|---|
 | `声音口暂不可用…没有找到支持串口语音的模块` | 模块没插好，或不是 `2c7c:0125` |
 | `找到 2 台可用模块…` | 插了两块 EC20，见[附录](#附录同一台机器插两块模块一般不需要) |
-| 完全没有这一行 | 漏了 A 第 4 步，或服务版本低于 0.1.18 |
+| 完全没有这一行 | 漏了 A 第 4 步，或服务版本低于 0.2.0 |
 
 `health` 正常只说明程序在运行，不代表模块和声音可用。
 
@@ -476,8 +476,8 @@ QDC507 在第 4 项约 1 分钟后出现几秒对方听不到，是已知缺陷�
 | `VOICE_WEB_MODULE_ROUTE` | `$DATA_DIR/module-route.sh` | 仅 QDC507。服务执行 `start/stop` 的路由入口 |
 | `VOICE_WEB_AUDIO_DEVICE` | `hw:CARD=Baiwang,DEV=0` | 仅 QDC507。宿主 ALSA 设备 |
 | `VOICE_WEB_AUDIO_MODE` | `alsa` | 通话声音通道：**EC20 填 `serial`**（模块串口语音），QDC507 用默认的 `alsa`（模块 USB 声卡）。`serial` 时不用 ALSA、ADB 与路由脚本 |
-| `VOICE_WEB_SERIAL_INTERFACE` | 自动识别 | 仅 `serial`。不填或填 `auto`：每通电话查找唯一一块 EC20（跳过 QDC507），换 USB 口不用改。同时插两块以上 EC20 时须指定，如 `1-10:1.1`（1-10 口的 USB 接口 1）；指定后换口要跟着改。0.1.18 build31 之前必填 |
-| `VOICE_WEB_SIM_RECOVERY` | 开启 | 可选；0.1.18 build32 起，空闲时连续约 45 秒读不到 SIM 卡会自动重启模块（约 30 秒），并自动关闭新卡默认的飞行模式。填 `off` 关闭 |
+| `VOICE_WEB_SERIAL_INTERFACE` | 自动识别 | 仅 `serial`。不填或填 `auto`：每通电话查找唯一一块 EC20（跳过 QDC507），换 USB 口不用改。同时插两块以上 EC20 时须指定，如 `1-10:1.1`（1-10 口的 USB 接口 1）；指定后换口要跟着改 |
+| `VOICE_WEB_SIM_RECOVERY` | 开启 | 可选；0.2.0 起，空闲时连续约 45 秒读不到 SIM 卡会自动重启模块（约 30 秒），并自动关闭新卡默认的飞行模式。填 `off` 关闭 |
 | `VOICE_WEB_INSTANCE` | `suixinghao` | 守护进程名，决定 `/var/run/<名>-supervisor.pid/.lock`；同机跑第二份服务时必须不同 |
 | `VOICE_WEB_ADDR` | `127.0.0.1:7581` | 服务监听 |
 | `VOICE_WEB_ALLOWED_ORIGINS` | `https://voice.example.org` | 浏览器合法来源，多个用逗号分隔 |
@@ -517,4 +517,4 @@ QDC507 在第 4 项约 1 分钟后出现几秒对方听不到，是已知缺陷�
 
 - 一块 EC20 加一块 QDC507：EC20 的声音口仍能自动识别，会跳过 QDC507。
 - 两块 EC20：自动识别不会猜，每份服务都要用 `VOICE_WEB_SERIAL_INTERFACE` 指定自己的 USB 接口，换口后要改。
-- 新模块的 ID 要按字母顺序排在原模块之后（例如原模块 `eth1`，新模块用 `quectel-ec20` 而不是 `ec20`）：HiDeck 按 ID 排序返回设备列表，0.1.18 之前的服务不按设备过滤，它连着的 App 新建短信默认用列表第一台。
+- 新模块的 ID 要按字母顺序排在原模块之后（例如原模块 `eth1`，新模块用 `quectel-ec20` 而不是 `ec20`）：HiDeck 按 ID 排序返回设备列表，0.2.0 之前的服务不按设备过滤，它连着的 App 新建短信默认用列表第一台。
