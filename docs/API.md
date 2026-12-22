@@ -132,7 +132,7 @@ POST `/app/voip-token` / `/app/sms-push-token` JSON `{"token":"<hex-token>","env
 
 VoIP首次观测新ringing/call_id时发送一次APNs：HTTP/2+ES256，topic为自己的Bundle ID+.voip、push-type=voip、到期0，仅call_id不含号码。普通短信提醒正文固定，不含短信正文或发送者；约10秒读取上游，首次以现有最新短信为基线，仅之后新入站触发。服务0.1.17起短信提醒带 `mutable-content: 1`：App 0.2.3 起的通知服务扩展收到后，用本机保存的 App Key 读取用户服务的 `/app/sms/contacts`，在本机把通知改成验证码；推送载荷和中继仍不含短信内容。APNs可能延迟/合并；推送失败不阻断网页前台接听。
 
-当前直接APNs实现适用于 **部署者自行构建并用自己的Apple账号签名的App**。正式商店App使用发布者的推送topic与授权，用户自有Apple Key无法给发布者App直接推送。本项目已提供官方推送relay，用户服务另需配置中继URL和独立后端凭据；开发包Sandbox锁屏已验，Production／TestFlight仍待验证，不能把自配URL/App Key等同正式商店锁屏已验；见 [App Store后续](app-store.md)。
+当前直接APNs实现适用于 **部署者自行构建并用自己的Apple账号签名的App**。正式商店App使用发布者的推送topic与授权，用户自有Apple Key无法给发布者App直接推送。本项目已提供官方推送relay（服务0.1.14起内置地址），用户服务申请并经App确认后取得独立后端凭据，见[自动推送说明](automatic-push.md)。Sandbox与Production的锁屏来电均已真机确认，但每套环境仍需自己验证，不能把填好地址和App Key等同锁屏来电可用。
 
 ## 连接历史（App Key）
 
@@ -150,7 +150,7 @@ GET响应含generated_at、retention_days=30、summaries、outages、events。su
 
 ## 官方推送中继适配
 
-业务接口及App Key保持不变。用户服务可私有配置中继HTTPS接口与独立后端凭据；不把发布者Apple私钥交给用户。候选中继契约、限流与隐私边界见 [push-relay.md](push-relay.md)。独立实例已完成HTTPS和授权检查，尚未完成Apple／真机验收，不视为线上功能已经可用。
+业务接口及App Key保持不变。用户服务可私有配置中继HTTPS接口与独立后端凭据；不把发布者Apple私钥交给用户。中继契约、限流、隐私边界和验收状态见 [push-relay.md](push-relay.md)。
 
 
 ### 接通前音频

@@ -12,7 +12,7 @@
 
 主要功能：电话拨打、接听、挂断、DTMF、静音与音频路由；短信列表、会话及发送；本机联系人匹配、通话记录、断线恢复和连接历史。手机 SIM 系统拨号与远端模块拨号是不同线路。
 
-锁屏来电依赖 PushKit、CallKit、APNs 和配套服务配置。官方 App Store 包的推送属于发布者的 App 身份，自建部署者自己的 Apple Key 无法给官方包直接推送；发布者私钥不能分发。公开源码保留客户端与直连 APNs 的实现，公共推送中继已有独立Production／Sandbox实现与部署，开发包Sandbox锁屏已验，正式0.1.8/build37已获SE3 TestFlight整体真机验收确认，其他设备和延期项另验。自行签名者需使用自己的 App ID、签名、推送凭据及相匹配的服务配置。不得将模拟器构建记为真机或锁屏通过。
+锁屏来电依赖 PushKit、CallKit、APNs 和配套服务配置。官方 App Store 包的推送属于发布者的 App 身份，自建部署者自己的 Apple Key 无法给官方包直接推送；发布者私钥不能分发。公开源码保留客户端与直连 APNs 的实现，公共推送中继已有独立Production／Sandbox实现与部署，两条线路的锁屏来电均已真机确认，尚未解决的问题见[已知限制](../docs/limitations.md)。自行签名者需使用自己的 App ID、签名、推送凭据及相匹配的服务配置。不得将模拟器构建记为真机或锁屏通过。
 
 号码规则目前对 11 位国内手机号补 `+86`；国际号码需以 `+` 和国家码输入。中国短号、座机、400/800 支持属于现有逻辑，不能据此宣称美区本地号码、美国硬件或所有运营商均已验证。
 
@@ -72,7 +72,7 @@ SXH_DEVELOPMENT_TEAM=YOUR_TEAM_ID ./scripts/archive.sh --testing
 SXH_DEVELOPMENT_TEAM=YOUR_TEAM_ID SXH_ALLOW_PROVISIONING_UPDATES=1 ./scripts/archive.sh --testing
 ```
 
-新 App ID／商店记录和正式构建上传已完成；App Store 分发还需Production真机验证、隐私政策和 App Privacy 声明、可用的隔离审核服务与专用 Key、真实截图及硬件实机演示。这些条件尚未完成，不宣称已经上架或通过审核。商店安装版通过 App Store 更新。
+官方 App 已上架 App Store，安装版通过 App Store 更新，当前版本见 [README](../README.md)。用自己的身份上架时，还需要 Production 真机验证、隐私政策和 App Privacy 声明、可用的隔离审核服务与专用 Key、真实截图及硬件实机演示。
 
 ## 数据与隐私
 

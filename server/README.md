@@ -34,11 +34,11 @@ GOCACHE="$PWD/.build/go-cache" VOICE_WEB_ADDR=127.0.0.1:17581 go run . serve-pag
 
 现有录音实现缺少或损坏配置时默认开启。新部署务必先复制 `recording.json.example`（关闭）到私有运行目录；开启前取得适用授权。这个行为没有在本轮隐式改变，不能仅因复制了代码就认为录音关闭。
 
-本轮编译、无端口 race 子集和 vet 已验证；完整 HTTP/WebSocket 测试需本地端口绑定权限，受限环境未能运行。公共 CI 配置包含完整测试，当前尚未在 GitHub 执行。已知限制及分层验收见 [需求与验收](../docs/requirements.md)。
+完整 HTTP/WebSocket 测试需要本地端口绑定权限，受限环境可能无法运行。推送 main 和提交合并请求时，GitHub 会自动运行隐私扫描、`go test -race`、`go vet` 和交叉编译。已知限制及分层验收见 [需求与验收](../docs/requirements.md)。
 
 ## 发布者推送中继模式
 
-同一二进制的 `relay` 命令只启动受限中继，不启动电话／短信轮询或模块工作线程。`relay-issue`／`relay-revoke` 管理每后端独立授权。用户服务配置中继后转发固定VoIP／短信事件，未配置时保留自行签名者直接APNs模式。详见 [中继部署与契约](../docs/push-relay.md)。候选尚未部署、实发或完成锁屏验收。
+同一二进制的 `relay` 命令只启动受限中继，不启动电话／短信轮询或模块工作线程。`relay-issue`／`relay-revoke` 管理每后端独立授权。用户服务配置中继后转发固定VoIP／短信事件，未配置时保留自行签名者直接APNs模式。详见 [中继部署与契约](../docs/push-relay.md)。官方中继已在运行，验收状态以该文档为准。
 
 
 服务0.1.5增加受控自动绑定与授权台账：NAS管理接口在relay_setup.go，VPS流程在relay_enrollment.go，官方应用验证在app_attest.go，使用系统Go密码库及嵌入的Apple公共根证书，无新增Go依赖。relay-export仅在管理员本机写新私有文件，不开放管理HTTP。部署、32KiB反代上限与环境参数见[中继说明](../docs/push-relay.md)。
