@@ -8,7 +8,7 @@
 
 > **App 0.2.2（build 81）已上架 App Store**，[App Store下载](https://apps.apple.com/us/app/id6820851330)（2026-12-06 核对 Apple 状态 `READY_FOR_SALE`）。0.2.2 支持 iPad，新增「历史」入口、未接来电角标、可点开的短信网页链接，以及信号质量、频段和 SIM／无信号提示（后三项需服务端 0.1.15 及以上）。[App 0.2.2 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.2)
 
-> **App 0.2.3（build 84）TestFlight 测试版**已通过外部审核（2026-12-10），外部测试组可直接更新：通知里直接显示短信验证码、短信未读角标、NAS 不通时也能断开、服务端有新版本提示。试用几天后再提交 App Store 正式审核。[App 0.2.3 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.3)
+> **App 0.2.3（build 84）** 已通过外部 TestFlight 审核，外部测试组可直接更新；同一构建已于 2026-12-22 提交 App Store 正式审核，通过后自动上架。0.2.3 在通知里直接显示短信验证码，新增短信未读角标、NAS 不通时也能断开、服务端有新版本提示。[App 0.2.3 Release](https://github.com/callmepopo/Suixinghao/releases/tag/app-v0.2.3)
 
 > **服务端 0.1.17（build 24）** 已发布：[server-v0.1.17](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.17)。短信推送支持通知显示验证码（使用官方 App 时 NAS 不升级也能用），部署脚本自动查找模块 USB 口并修复停止后再启动可能不启动，支持 Unraid 7.3.4／7.4.1；中继、推送授权和模块设置不变。上一版 [server-v0.1.16](https://github.com/callmepopo/Suixinghao/releases/tag/server-v0.1.16) 新增信号质量（SINR）、频段与 SIM／无信号诊断。
 
@@ -92,7 +92,7 @@ App 不内置个人服务地址或 Key，Key 保存在本机钥匙串；服务�
 
 新 App 身份为 **Suixinghao / com.junpo.suixinghao**，显示名称为“随行号”。它按新 App 安装，需重新配置服务；旧 App 的本机数据不会自动迁移。
 
-支持iPad的App 0.2.2/build81已正式上架（2026-12-06核对），取代0.1.14/build71；分发地区保持既有美国、香港、印度、土耳其、菲律宾范围，不含中国大陆。官方App的锁屏推送由发布者维护Apple身份，用户无需Apple开发者账号或VPS。当前提供受控自动绑定及原手工方式，前提、部署与验收见[自动开通说明](docs/automatic-push.md)和[中继契约](docs/push-relay.md)。
+支持 iPad 的 App 0.2.2/build81 已正式上架（2026-12-06 核对），取代 0.1.14/build71。2026-12-15 新增台湾区，完整分发范围见 [App Store 上架说明](docs/app-store.md)。官方App的锁屏推送由发布者维护Apple身份，用户无需Apple开发者账号或VPS。当前提供受控自动绑定及原手工方式，前提、部署与验收见[自动开通说明](docs/automatic-push.md)和[中继契约](docs/push-relay.md)。
 
 正式版本将对应固定源码标签、提交、构建环境和产物证明。App 关于页显示源码身份；未提交或有修改的本地构建会明确标记。详见 [发布与源码追溯](docs/releasing.md)。
 
