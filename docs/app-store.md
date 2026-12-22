@@ -1,8 +1,8 @@
 # App Store后续与推送边界
 
-> **0.2.3/build84** 于 2026-12-22 12:44（UTC+8）提交正式审核，Apple 读回 `WAITING_FOR_REVIEW`，通过后自动发布；在售版本仍为 0.2.2/build81。
+> 正式商店版 **0.2.3/build84** 于 2026-12-23 核验已上架（Apple 读回 `READY_FOR_SALE`；2026-12-22 12:44（UTC+8）提交审核，通过后自动发布）。
 >
-> 正式商店版 **0.2.2/build81** 于 2026-12-06 核验已上架。2026-12-15 在 App Store Connect 新增台湾区，后台核对美国、香港、印度、土耳其、菲律宾和台湾共六个地区可用。已上架版本可在「定价与供应状况」扩展分发地区，无需单独送审。[App Store 下载](https://apps.apple.com/us/app/id6820851330) · [Apple 供应状况说明](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/)
+> 上一商店版 0.2.2/build81 于 2026-12-06 核验已上架。2026-12-15 在 App Store Connect 新增台湾区，后台核对美国、香港、印度、土耳其、菲律宾和台湾共六个地区可用。已上架版本可在「定价与供应状况」扩展分发地区，无需单独送审。[App Store 下载](https://apps.apple.com/us/app/id6820851330) · [Apple 供应状况说明](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/)
 
 
 GitHub公开iOS源码、用户通过App Store安装、填写自己服务地址/Key的模式可行。已有官方案例 [Nextcloud iOS源码](https://github.com/nextcloud/ios) 直接链接 [美区App Store](https://apps.apple.com/us/app/nextcloud/id1125420102)，其商店说明允许用户自行托管。开源与Apple签名/审核是独立流程，开源不等于上架已通过。
