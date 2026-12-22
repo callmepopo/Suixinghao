@@ -109,9 +109,10 @@ func sampleNetworkIdle() {
 			}
 		}
 	}
-	if phase == 2 && signalCommand == "AT+QCSQ" {
-		// A SIM or radio fault can fail one query; only repeated failures mean
-		// the firmware lacks QCSQ.
+	registered := diagnosticCache.round.NetworkStatus == "已注册" || diagnosticCache.round.NetworkStatus == "漫游已注册"
+	if phase == 2 && signalCommand == "AT+QCSQ" && registered {
+		// Without a working SIM the query may fail for as long as the card is
+		// out; only repeated failures while registered mean the firmware lacks QCSQ.
 		if err != nil || parseQCSQ(response) == nil {
 			diagnosticCache.qcsqFails++
 			diagnosticCache.noQCSQ = diagnosticCache.qcsqFails >= 3
@@ -125,10 +126,14 @@ func sampleNetworkIdle() {
 		// "待检测" between commands (the App warns on SIM/network trouble).
 		r := diagnosticCache.round
 		diagnosticCache.next = time.Now().Add(30 * time.Second)
+		if r.SIMStatus == "未就绪" {
+			diagnosticCache.next = time.Now().Add(simRetryInterval)
+		}
 		diagnosticCache.view.SIMStatus, diagnosticCache.view.NetworkStatus = r.SIMStatus, r.NetworkStatus
 		diagnosticCache.view.SignalRSSI, diagnosticCache.view.SignalSINR, diagnosticCache.view.SignalRSRP = r.SignalRSSI, r.SignalSINR, r.SignalRSRP
 		diagnosticCache.view.NetworkDuplex, diagnosticCache.view.NetworkBand = r.NetworkDuplex, r.NetworkBand
 		diagnosticCache.view.NetworkCheckedAt = time.Now().UTC().Format(time.RFC3339)
+		recoverSIM(time.Now(), r.SIMStatus, r.NetworkStatus)
 	}
 }
 

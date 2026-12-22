@@ -174,7 +174,7 @@ at 'AT+CPIN?'; at 'AT+CFUN?'; at 'AT+CEREG?'
 |---|---|
 | 发现列表为空 | 等 1 分钟重查；仍为空，核对第 2 节的串口数量 |
 | 没读到卡号 | 先查 `at 'AT+CPIN?'`：是 `READY` 就等 20 秒重试第 3 步，仍不行让用户在 HiDeck 网页的卡策略里关闭飞行模式 |
-| `CPIN` 报错或提示无卡 | SIM 没插好或方向反了。拔下模块，重新插卡后再接回 |
+| `CPIN` 报错或提示无卡 | SIM 没插好或方向反了。拔下模块，重新插卡后再接回。服务启动以后再换卡不用拔模块，会自动恢复 |
 | `CFUN` 为 4 或 0 | 飞行模式没关掉，让用户在 HiDeck 网页的卡策略里关闭 |
 | `CEREG` 为 `0,2` 或 `0,3` | 正在搜网或被拒。检查天线，把模块用延长线拉离机箱；`0,3` 时让用户确认卡没有停机、没有机卡绑定 |
 
@@ -443,6 +443,7 @@ QDC507 在第 4 项约 1 分钟后出现几秒对方听不到，是已知缺陷�
 | `VOICE_WEB_AUDIO_DEVICE` | `hw:CARD=Baiwang,DEV=0` | 仅 QDC507。宿主 ALSA 设备 |
 | `VOICE_WEB_AUDIO_MODE` | `alsa` | 通话声音通道：**EC20 填 `serial`**（模块串口语音），QDC507 用默认的 `alsa`（模块 USB 声卡）。`serial` 时不用 ALSA、ADB 与路由脚本 |
 | `VOICE_WEB_SERIAL_INTERFACE` | 自动识别 | 仅 `serial`。不填或填 `auto`：每通电话查找唯一一块 EC20（跳过 QDC507），换 USB 口不用改。同时插两块以上 EC20 时须指定，如 `1-10:1.1`（1-10 口的 USB 接口 1）；指定后换口要跟着改。0.1.18 build31 之前必填 |
+| `VOICE_WEB_SIM_RECOVERY` | 开启 | 可选；0.1.18 build32 起，空闲时连续约 45 秒读不到 SIM 卡会自动重启模块（约 30 秒），并自动关闭新卡默认的飞行模式。填 `off` 关闭 |
 | `VOICE_WEB_INSTANCE` | `suixinghao` | 守护进程名，决定 `/var/run/<名>-supervisor.pid/.lock`；同机跑第二份服务时必须不同 |
 | `VOICE_WEB_ADDR` | `127.0.0.1:7581` | 服务监听 |
 | `VOICE_WEB_ALLOWED_ORIGINS` | `https://voice.example.org` | 浏览器合法来源，多个用逗号分隔 |
