@@ -98,7 +98,7 @@ DEV=sim1                             # 给模块起的设备 ID：小写字母�
 
 ### 3.1 取得服务程序
 
-从 [Releases](https://github.com/callmepopo/Suixinghao/releases) 找最新的 `server-v*`，下载 `suixinghao-server-*-linux-amd64.tar.gz` 和 `SHA256SUMS.txt`。**EC20 需要 0.2.0 或更高版本**；中国大陆的 NAS 直接从 GitHub 下载可能极慢或中断，可以用电脑或代理下载好再复制过去。没有合适的发布包时，按[服务 README](../../server/README.md) 从源码构建。
+从 [Releases](https://github.com/callmepopo/Suixinghao/releases) 找最新的 `server-v*`，下载 `suixinghao-server-*-linux-amd64.tar.gz` 和 `SHA256SUMS.txt`。正式版和测试版 App 用同一个服务端，都装最新的；发布页标着 Pre-release 是正常的。**EC20 需要 0.2.0 或更高版本**；中国大陆的 NAS 直接从 GitHub 下载可能极慢或中断，可以用电脑或代理下载好再复制过去。没有合适的发布包时，按[服务 README](../../server/README.md) 从源码构建。
 
 ```sh
 mkdir -p "$SXH/release" && cd "$SXH/release"     # 把两个文件下载到这里

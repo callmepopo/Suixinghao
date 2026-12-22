@@ -16,6 +16,17 @@
 
 [自动推送：前提与开通步骤](docs/automatic-push.md) · [部署手册（给 AI 执行）](deploy/unraid/README.md) · [iOS 客户端](ios/README.md) · [接口规范](docs/API.md) · [已知限制](docs/limitations.md) · [问题反馈](https://github.com/callmepopo/Suixinghao/issues)
 
+## App 和服务端怎么搭配
+
+**正式版和测试版 App 用同一个服务端，装[最新的 `server-v`](https://github.com/callmepopo/Suixinghao/releases) 就行。** 同一个服务端可以同时给两种 App 用，不用分别部署。
+
+| App | 从哪里装 | 建议的服务端 | 不升级服务端行不行 |
+|---|---|---|---|
+| 0.2.2（正式版） | App Store | 0.2.0 | 0.1.14 及以上可用；信号质量、频段和无信号提示需要 0.1.15 及以上 |
+| 0.2.3（测试版） | TestFlight | 0.2.0 | 同上；服务端低于 0.1.15 时，App 设置页会提示有新版本 |
+
+用移远 EC20 时，服务端必须是 0.2.0 及以上。服务端发布页标着 Pre-release，是因为 Latest 标记留给了 App Store 版 App，不表示它只能配测试版。
+
 ## 先选硬件
 
 两种模块**任选一种，插一块就够**。App 和服务端程序完全相同，App 都是填服务地址和 App Key；差别只在服务端的部署步骤。

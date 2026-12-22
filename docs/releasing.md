@@ -1,6 +1,6 @@
 # 日常测试、正式发布与源码追溯
 
-> 服务端发布（2026-12-23）。发布 GitHub Release `server-v0.2.0`（服务端 0.2.0/build33，标签指向构建提交，安装包二进制与维护者 NAS 两条线路运行的一致；包内文档和脚本取自同一提交）。新增支持 EC20，按“明显新能力升次版本”从开发编号 0.1.18 改为 0.2.0，功能代码与 0.1.18/build32 相同。发布前用 build32 完成标准音频测试三通（DJI 模块呼出、来电各一通，EC20 呼出一通），由 NAS 探针代替 App 端，App 本版没有改动；没有单独测 App 端麦克风与锁屏接听。Latest 仍为商店版 `app-v0.2.2`。
+> 服务端发布（2026-12-23）。发布 GitHub Release `server-v0.2.0`（服务端 0.2.0/build33，标签指向构建提交，安装包二进制与维护者 NAS 两条线路运行的一致；包内文档和脚本取自发布时的 main，与构建提交的 `server/` 源码相同）。新增支持 EC20，按“明显新能力升次版本”从开发编号 0.1.18 改为 0.2.0，功能代码与 0.1.18/build32 相同。发布前用 build32 完成标准音频测试三通（DJI 模块呼出、来电各一通，EC20 呼出一通），由 NAS 探针代替 App 端，App 本版没有改动；没有单独测 App 端麦克风与锁屏接听。Latest 仍为商店版 `app-v0.2.2`。
 
 > 正式审核提交（2026-12-22）。维护者确认 App 0.2.3 测试版测试完成，按指令提交 App Store 正式审核：沿用已通过外部 TestFlight 的同一 build84（来源 `d74059d`），不重新打包。12:44（UTC+8）提交，版本与审核单均读回 `WAITING_FOR_REVIEW`，通过后自动发布；在售版本仍为 0.2.2/build81。描述、截图和历史演示附件沿用 0.2.2；更新“新功能”与审核说明，写明通知服务扩展在本机向用户自己的服务读取验证码、不经 Apple 推送或中继、可关闭。审核接入鉴权与电话 available／idle 核验通过。GitHub Release `app-v0.2.3` 上架前保持 prerelease，Latest 仍为 `app-v0.2.2`。服务端版本不变。
 
@@ -52,6 +52,7 @@
 - 第1步通过后，从同一干净提交用`--module ios --build-only`递增构建号，打Production包上传内部TestFlight，只关联SE3内部组。SE3不安装开发包，以免Production线路无手机覆盖。
 - 第2步通过后，按本文件合入main、同步GitHub，再将同一构建关联外部组并提交Beta审核；不重新打包。新产品版本的首个外部构建按需审核。
 - 第3步先同步main／develop源码与候选标签，带服务安装包的GitHub Release在外部审核批准后再发布，避免网友先升级服务、App仍未更新；服务端须保持兼容上一外部App构建。
+- 发布新的 App 或服务端、或 App 上架后，同步更新 README 的“App 和服务端怎么搭配”对照表。
 - App 0.2.3 起设置页有「服务端有新版本」提示，链接到 GitHub `server-v` + `ServerCompatibility.latest`。外部审核批准后，当天发布该服务 Release，链接才能打开；新服务端增加 App 可见功能时，同步更新 App 的功能表（见 `ios/README.md`）。
 - 第2步上传与第3步提交审核分别需要用户当轮明确授权；App Store正式审核另行确认。
 - 本机无分发证书或Xcode未登录账号时，正式导出与altool上传使用Apple账号项目的App Store Connect API Key（`-authenticationKey*`云端签名）；凭据不进入本仓库。
