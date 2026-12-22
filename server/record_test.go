@@ -186,3 +186,11 @@ func TestRecordingContinuesAfterMediaReconnect(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordingLimit(t *testing.T) {
+	for value, gb := range map[string]int64{"": 1, "10": 10, " 10 ": 10, "1000": 1000, "0": 1, "-5": 1, "1001": 1, "10GB": 1, "2.5": 1} {
+		if got := recordingLimit(value); got != gb<<30 {
+			t.Errorf("recordingLimit(%q) = %d, want %d GB", value, got, gb)
+		}
+	}
+}

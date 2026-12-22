@@ -43,6 +43,7 @@
 | `VOICE_WEB_CONFIG_FILE` | `/mnt/user/appdata/hideck/config/config.yaml` | 后台短期凭据适配用配置，仅宿主可读 |
 | `VOICE_WEB_DEVICE_ID` | `eth1` | HiDeck 实际设备 ID；按发现结果调整 |
 | `VOICE_WEB_DATA_DIR` | `/mnt/user/appdata/suixinghao` | 自有运行数据 |
+| `VOICE_WEB_RECORDINGS_MAX_GB` | `1` | 可选；通话录音总量上限（GB，1–1000 的整数），超出后删最旧的；写错按 1 处理。每分钟通话约占 4 MB |
 | `VOICE_WEB_MODULE_ROUTE` | `$DATA_DIR/module-route.sh` | 服务执行 `start/stop` 的路由入口 |
 | `VOICE_WEB_AUDIO_DEVICE` | `hw:CARD=Baiwang,DEV=0` | 宿主 ALSA 设备 |
 | `VOICE_WEB_AUDIO_MODE` | `alsa` | 通话声音通道：`alsa`＝模块 USB 声卡（QDC507 用）；`serial`＝模块串口语音（`AT+QPCMV=1,0`，实验，只验证过 `EC20CEFAG`＋固件 `EC20CEFAGR08A03M4G`，见[硬件说明](../../docs/hardware.md#其他模块ec20-串口语音实验)）。`serial` 时不用 ALSA、ADB 与路由脚本 |

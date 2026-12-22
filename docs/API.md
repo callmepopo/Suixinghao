@@ -76,7 +76,7 @@ POST phone请求及成功200响应：
 
 可选子协议 `sxh.audio-diagnostics.v1`：新客户端在握手中请求，服务确认后才每5秒发送一次 `audio_stats`。未协商时只发送PCM/ping，不上传诊断。JSON字段：type=audio_stats、version=1、segment为随机UUID、elapsed_ms及数值计数：sent_frames/send_us_total/send_us_max/interval_us_total/interval_count/interval_us_max/missed_slots、captured_samples/capture_queue_peak_samples/capture_dropped_samples、waiting_silence_frames/muted_silence_frames/capture_underfill_frames、down_received_frames/down_inactive_frames/down_dropped_frames/down_played_frames/playback_queue_peak_frames。耗时/间隔单位微秒，elapsed_ms毫秒，samples为样本数，其余frame为20ms包。最多2KiB、服务至多每4秒接受一次，elapsed_ms≤24小时、计数为0～10^12整数；省略按0，非法/额外字段忽略不打断PCM。客户端数值不证明端到端延时或实际听感。
 
-GET recording返回 `{"enabled":false}`；POST同JSON返回当前开关，仅影响后续通话。公开部署示例写入false关闭录音；代码在配置缺失/损坏时仍按开启处理，部署必须保留关闭配置。启用后每通最多1小时，目录上限1GiB滚动清理，保存上行/下行/合并WAV三份；文件名包含对手号码，严格留在私有宿主目录，不进仓库/日志/截图。
+GET recording返回 `{"enabled":false}`；POST同JSON返回当前开关，仅影响后续通话。公开部署示例写入false关闭录音；代码在配置缺失/损坏时仍按开启处理，部署必须保留关闭配置。启用后每通最多1小时，目录上限默认1GiB滚动清理（`VOICE_WEB_RECORDINGS_MAX_GB`可调，1–1000），保存上行/下行/合并WAV三份；文件名包含对手号码，严格留在私有宿主目录，不进仓库/日志/截图。
 
 拨出60秒未接通自动结束。单通话安全上限默认4小时（服务0.1.6起；此前1小时），`VOICE_WEB_MAX_CALL_MINUTES`可设1–1440分钟。音频WebSocket断线后保留通话15秒等待同一会话重连，同会话新连接接替旧连接，超时才挂断；音频流活跃期间会话自动延长，长通话不因会话原到期时间中断。优雅停服或音频子进程失败仍结束本服务拥有的通话；连续三次控制失败停止声音并尝试挂断。模块离线时无法保证运营商立即结束。进程崩溃后遗留无所有者通话只能经已认证客户端明确清理，不自动接管或自动接听。
 

@@ -17,7 +17,7 @@ import (
 // 以及双声道的 -合并.wav（左=拨打/本机，右=接听/对方），便于直接播放核对双方。
 var (
 	recordRoot    = dataPath("recordings")
-	recordMaxByte = int64(1 << 30) // 录音目录总量上限，超出后按修改时间删除最旧文件
+	recordMaxByte = recordingLimit(os.Getenv("VOICE_WEB_RECORDINGS_MAX_GB")) // 录音目录总量上限，超出后按修改时间删除最旧文件
 	peerPattern   = regexp.MustCompile(`^\+?[0-9]{3,20}$`)
 	namePattern   = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[^\-\r\n]{1,40}-(拨打|接听)(-[0-9]+)?$`)
 	// safeRun 校验 call.active 中的 run 名：既接受历史测试名（test-YYYYMMDD-HHMMSS），
@@ -27,6 +27,16 @@ var (
 )
 
 const recordSampleRate = 8000
+
+// recordingLimit 把 VOICE_WEB_RECORDINGS_MAX_GB 换算成字节：只接受 1–1000 的整数，
+// 留空或写错时用 1 GB，避免写错后录音不再清理而占满磁盘。
+func recordingLimit(value string) int64 {
+	gb, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || gb < 1 || gb > 1000 {
+		gb = 1
+	}
+	return int64(gb) << 30
+}
 
 // recordingInfo 是启动录音所需的通话信息，全部在内存中传递，不写日志。
 type recordingInfo struct {
