@@ -944,6 +944,67 @@ func TestSerialVoiceVendor(t *testing.T) {
 	}
 }
 
+func TestLocateSerialVoice(t *testing.T) {
+	type module struct{ bus, vendor, id, product string }
+	ec20 := func(bus string) module { return module{bus, "2c7c", "0125", "Android"} }
+	qdc507 := module{"1-5", "2c7c", "0125", "Baiwang"}
+	for _, test := range []struct {
+		name, configured string
+		modules          []module
+		want             string // interface; empty means an error
+	}{
+		{"onlyEC20", "", []module{ec20("1-9")}, "1-9:1.1"},
+		{"auto", " AUTO ", []module{ec20("1-9")}, "1-9:1.1"},
+		{"besideQDC507", "", []module{qdc507, ec20("1-9")}, "1-9:1.1"},
+		{"movedToAnotherPort", "", []module{qdc507, ec20("1-10")}, "1-10:1.1"},
+		{"behindHub", "", []module{ec20("2-1.4")}, "2-1.4:1.1"},
+		{"unconvertedQDC507", "", []module{{"1-5", "2ca3", "4006", "Baiwang"}, ec20("1-9")}, "1-9:1.1"},
+		{"onlyQDC507", "", []module{qdc507}, ""},
+		{"noProductName", "", []module{{"1-9", "2c7c", "0125", ""}}, ""},
+		{"otherQuectel", "", []module{{"1-9", "2c7c", "0800", "RM500Q"}}, ""},
+		{"none", "", nil, ""},
+		{"twoEC20", "", []module{ec20("1-9"), ec20("1-10")}, ""},
+		{"twoEC20Configured", "1-10:1.1", []module{ec20("1-9"), ec20("1-10")}, "1-10:1.1"},
+		{"staleConfiguredPort", "1-10:1.1", []module{ec20("1-9")}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			usb, tty := t.TempDir(), t.TempDir()
+			want := ""
+			for i, m := range test.modules {
+				name := fmt.Sprintf("ttyUSB%d", 4*i+1)
+				target := filepath.Join(usb, m.bus, m.bus+":1.1", name)
+				for _, dir := range []string{target, filepath.Join(tty, name)} {
+					if err := os.MkdirAll(dir, 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.Symlink(target, filepath.Join(tty, name, "device")); err != nil {
+					t.Fatal(err)
+				}
+				for attr, value := range map[string]string{"idVendor": m.vendor, "idProduct": m.id, "product": m.product} {
+					if err := os.WriteFile(filepath.Join(usb, m.bus, attr), []byte(value+"\n"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if m.bus+":1.1" == test.want {
+					want = "/dev/" + name
+				}
+			}
+			t.Setenv("VOICE_WEB_SERIAL_INTERFACE", test.configured)
+			iface, path, err := locateSerialVoice(usb, tty)
+			if test.want == "" {
+				if err == nil {
+					t.Fatalf("got %q %q, want an error", iface, path)
+				}
+				return
+			}
+			if err != nil || iface != test.want || path != want {
+				t.Fatalf("got %q %q %v, want %q %q", iface, path, err, test.want, want)
+			}
+		})
+	}
+}
+
 func TestSerialVoiceMode(t *testing.T) {
 	for _, test := range []struct {
 		mode string

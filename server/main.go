@@ -399,6 +399,9 @@ func main() {
 		log.Print("page preview on " + listenAddr())
 		log.Fatal(http.ListenAndServe(listenAddr(), routes()))
 	}
+	if serialVoiceMode() {
+		logSerialVoicePort()
+	}
 	workerDone := make(chan struct{})
 	historyDone := startConnectionHistory(appContext)
 	go func() { defer close(workerDone); watchPhone(appContext) }()

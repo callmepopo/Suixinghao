@@ -107,15 +107,73 @@ func serialVoiceVendor(usbRoot, iface string) error {
 	return nil
 }
 
-var openSerialVoice = func() (io.ReadWriteCloser, error) {
-	iface := os.Getenv("VOICE_WEB_SERIAL_INTERFACE")
-	if err := serialVoiceVendor("/sys/bus/usb/devices", iface); err != nil {
-		return nil, err
+// serialVoiceInterface returns the USB interface that carries call audio. Unless
+// one is configured, it is interface 1 (the NMEA port) of the only 2c7c:0125
+// module on this host. A converted QDC507 has the same USB ID but no serial
+// voice; its product name tells it apart. With several candidates it refuses to
+// guess: call audio must not go to another module.
+func serialVoiceInterface(usbRoot, configured string) (string, error) {
+	configured = strings.TrimSpace(configured)
+	if configured != "" && !strings.EqualFold(configured, "auto") {
+		return configured, nil
 	}
-	path, err := serialVoiceTTY("/sys/class/tty", iface)
+	attr := func(device, name string) string {
+		b, _ := os.ReadFile(filepath.Join(device, name))
+		return strings.TrimSpace(string(b))
+	}
+	devices, _ := filepath.Glob(filepath.Join(usbRoot, "*"))
+	found := []string{}
+	for _, device := range devices {
+		if attr(device, "idVendor") != "2c7c" || attr(device, "idProduct") != "0125" {
+			continue
+		}
+		if product := attr(device, "product"); product == "" || strings.EqualFold(product, "Baiwang") {
+			continue
+		}
+		found = append(found, filepath.Base(device))
+	}
+	switch len(found) {
+	case 0:
+		return "", errors.New("没有找到支持串口语音的模块（USB 2c7c:0125，不含 QDC507）")
+	case 1:
+		return found[0] + ":1.1", nil
+	}
+	return "", fmt.Errorf("找到 %d 台可用模块（%s），请用 VOICE_WEB_SERIAL_INTERFACE 指定一台", len(found), strings.Join(found, "、"))
+}
+
+// locateSerialVoice looks the port up afresh each time, so moving the module to
+// another USB port or a re-enumeration needs no configuration change.
+func locateSerialVoice(usbRoot, ttyRoot string) (iface, path string, err error) {
+	if iface, err = serialVoiceInterface(usbRoot, os.Getenv("VOICE_WEB_SERIAL_INTERFACE")); err != nil {
+		return "", "", err
+	}
+	if err = serialVoiceVendor(usbRoot, iface); err != nil {
+		return "", "", err
+	}
+	path, err = serialVoiceTTY(ttyRoot, iface)
+	return iface, path, err
+}
+
+const (
+	sysfsUSB = "/sys/bus/usb/devices"
+	sysfsTTY = "/sys/class/tty"
+)
+
+// logSerialVoicePort shows at startup which port calls will use; it opens nothing.
+func logSerialVoicePort() {
+	if iface, path, err := locateSerialVoice(sysfsUSB, sysfsTTY); err != nil {
+		log.Printf("串口语音声音口暂不可用（每通电话会重新查找）: %v", err)
+	} else {
+		log.Printf("串口语音声音口: %s %s", iface, path)
+	}
+}
+
+var openSerialVoice = func() (io.ReadWriteCloser, error) {
+	iface, path, err := locateSerialVoice(sysfsUSB, sysfsTTY)
 	if err != nil {
 		return nil, err
 	}
+	log.Printf("串口语音声音口: %s %s", iface, path)
 	return openRawTTY(path)
 }
 

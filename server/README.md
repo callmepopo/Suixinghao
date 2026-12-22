@@ -1,6 +1,6 @@
 # 随行号电话/API 服务
 
-独立 Go 服务，通过 HiDeck 的 HTTP 接口及统一 AT 队列管理单模块通话；宿主 ALSA 与模块临时音频运行时处理 PCM。`web/` 是嵌入的电话测试和 App Key 管理页面，不需要单独安装前端依赖。
+独立 Go 服务，通过 HiDeck 的 HTTP 接口及统一 AT 队列管理单模块通话；声音通道按模块选择：EC20 走 USB 串口，QDC507 走宿主 ALSA 与模块临时音频运行时。`web/` 是嵌入的电话测试和 App Key 管理页面，不需要单独安装前端依赖。
 
 需要 Go 1.23 或更新版本；模块依赖由 go.mod/go.sum 固定。部署硬件、ALSA 和驱动要求见 [部署说明](../deploy/unraid/README.md)，接口以 [API](../docs/API.md) 为准。
 
