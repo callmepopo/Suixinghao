@@ -44,7 +44,7 @@ App 0.2.3 不要求升级服务端：NAS 不通时断开、短信未读角标和
 | HTTP401 | App Key是否已撤销、是否错用电话会话、短期会话是否重启失效 |
 | HTTP403/网页声道失败 | HTTPS来源/Host/端口、Cookie、代理WebSocket升级及SSE缓冲 |
 | 注册成功但无声 | 精确模块内核、root ADB目标、资源SHA、ALSA设备；注册不证明音频路由 |
-| 手机前台可用但无锁屏来电 | sandbox/production、签名topic、推送授权/设备token；官方relay已有实现，Production需独立TestFlight验收 |
+| 手机前台可用但无锁屏来电 | sandbox/production、签名topic、推送授权/设备token；官方中继已在运行；NAS到中继是否超时，中国大陆网络见[部署说明](../deploy/unraid/README.md#服务0114默认官方中继) |
 | 提交短信但未送达 | 上游限流/提交状态、SIM服务与接收者确认；避免重复提交 |
 
 向GitHub报问题只提供版本、平台/内核、脱敏状态与复现步骤，禁止上传完整配置、接口原响应、号码、短信、录音、签名文件或日志原包。
