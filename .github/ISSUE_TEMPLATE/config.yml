@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 部署手册 / Deployment guide
+    url: https://github.com/callmepopo/Suixinghao/blob/main/deploy/unraid/README.md
+    about: 还没装好服务端的，先把手册交给你的 AI 执行。
+  - name: 故障判断 / Troubleshooting
+    url: https://github.com/callmepopo/Suixinghao/blob/main/docs/operations.md#故障判断
+    about: 常见现象和优先检查项。

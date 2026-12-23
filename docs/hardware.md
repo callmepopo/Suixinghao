@@ -1,10 +1,10 @@
 # 硬件支持与第三方依赖
 
-版本 202610094。以下“历史基线”来自既有实现和测试，不代表公开整理后的新身份、新机器或重新部署已完成验收。
+本页说明支持哪些硬件和系统、各自验证到什么程度，以及第三方依赖从哪里取得。安装步骤见[部署手册](../deploy/unraid/README.md)。
 
 ## 选哪种模块
 
-支持两种模块，任选一种，插一块就够。**推荐移远 EC20，DJI QDC507 作备选**；对比表见 [README](../README.md#先选硬件)。
+支持两种模块，任选一种，插一块就够。**推荐移远 EC20，DJI QDC507 作备选**；对比表见[首页](../README.md#选择模块)。
 
 - **要打较长的电话**：选 EC20。QDC507 约每 80 秒会让对方 4–8 秒听不到你，修不了。
 - **只收短信、验证码，或只打 1 分钟内的电话**：两种都可以。已有 QDC507 的不必更换。
@@ -69,11 +69,33 @@
 - **上游**：已在 [MaVo #4](https://github.com/moluncn/mavo/issues/4)、[HiDeck #110](https://github.com/yibaiba/hideck/issues/110) 反馈；HiDeck 作者确认使用同一批模块语音资源时同样出现，目前没有修复。
 - **建议**：只用来收发短信、接验证码和打 1 分钟内的短电话；需要长时间通话请改用移远 EC20，实测没有这个问题。
 
+## HiDeck 必须固定 2.1.23
+
+随行号服务端只在 **HiDeck 2.1.23** 上验证过。上游更新很快，新版本没有经过本项目验证，**不能用**。
+
+| 项目 | 固定值 |
+|---|---|
+| 镜像 | `yibaiba/hideck:2.1.23` |
+| 镜像校验值（digest） | `sha256:b46adb1b8679cbc884838c99291c679b879c8e3b0dc2e793f4bf1a70f2295663` |
+| 源码提交 | [`97bce3222f8124c3478b7003b69d29e24aede8c0`](https://github.com/yibaiba/hideck/tree/97bce3222f8124c3478b7003b69d29e24aede8c0) |
+
+- **原因**：服务端用 HiDeck 配置里的 HMAC 设置签发短期后台凭据，短信等接口按 2.1.23 的返回格式解析。上游改动其中任何一项，短信、电话控制或 App 登录都可能失效，而且不会有明显报错。
+- **镜像写完整版本号**，不要写 `latest` 或 `2.1`。这两个标签会跟着上游移动，容器一旦更新或重建，就会悄悄换成新版本。
+- **不要点更新**：Unraid 的 Docker 页面提示 HiDeck 有更新时不要点，也不要给它开启自动更新插件。
+- **核对方法**：第一条命令应输出 `2.1.23 yibaiba/hideck:2.1.23`，第二条应包含上表的校验值。
+
+  ```sh
+  docker inspect hideck --format '{{index .Config.Labels "org.opencontainers.image.version"}} {{.Config.Image}}'
+  docker image inspect yibaiba/hideck:2.1.23 --format '{{.RepoDigests}}'
+  ```
+
+- **已经用 `latest` 装好的**：先按上面的方法核对。实际仍是 2.1.23 的，在电话空闲时把模板或 Compose 里的镜像改成 `yibaiba/hideck:2.1.23` 再重建，不需要重新下载。已经变成其他版本的，换回 2.1.23 后再核对短信和电话。
+
 ## 依赖与取得方式
 
 | 依赖 | 原来源 | 许可边界 | 本仓库处理 |
 |---|---|---|---|
-| HiDeck **2.1.23（必须固定）**，提交 `97bce3222f8124c3478b7003b69d29e24aede8c0`，镜像 `yibaiba/hideck:2.1.23`，digest `sha256:b46adb1b8679cbc884838c99291c679b879c8e3b0dc2e793f4bf1a70f2295663` | [yibaiba/hideck](https://github.com/yibaiba/hideck/tree/97bce3222f8124c3478b7003b69d29e24aede8c0) | PolyForm Noncommercial 1.0.0；非商业限制 | 只引用，不打包源码/镜像；禁止使用 `latest`／`2.1` 或点 Unraid“更新”，原因与核对方法见 [README](../README.md#hideck-必须固定-2123不要跟随上游升级) |
+| HiDeck **2.1.23（必须固定）** | [yibaiba/hideck](https://github.com/yibaiba/hideck) | PolyForm Noncommercial 1.0.0，只允许非商业用途 | 只引用，不打包源码和镜像；固定值与核对方法见[上一节](#hideck-必须固定-2123) |
 | 宿主串口驱动 | Unraid 7.x 内核自带 option／usb_wwan；6.12 历史基线用 [ich777 Unraid 驱动构建项目](https://github.com/ich777/unraid_kernel) | Linux 驱动遵循对应许可 | 7.x 无需安装；6.12 不分发，按实际内核向原提供者获取 |
 | 宿主声音驱动 | Unraid 7.x 内核自带 snd-usb-audio；6.12 历史基线用 [ich777 Sound Driver](https://github.com/ich777/unraid-sound-driver) | 以 Linux 模块及插件许可为准 | 7.x 无需安装；6.12 用户安装原插件，核对内核 |
 | `aplay`／`arecord` | [alsa-utils](https://github.com/alsa-project/alsa-utils) | GPL-2.0 | Unraid 7.x 自带 libasound 但不带这两个程序；用户自行取得与系统 glibc 兼容的 alsa-utils，不由本仓库分发 |

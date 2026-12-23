@@ -1,0 +1,19 @@
+name: 功能建议或兼容反馈 / Feature or compatibility
+description: 想要的功能，或其他 NAS、模块、运营商的实测结果
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 类型 / Type
+      options:
+        - 功能建议 / Feature request
+        - 兼容实测结果 / Compatibility result
+    validations:
+      required: true
+  - type: textarea
+    id: detail
+    attributes:
+      label: 内容 / Details
+      description: 功能建议请写使用场景；兼容结果请写 NAS 系统、模块型号和固件、运营商，以及哪些功能试过可用。不要写号码、IMEI 和卡号。
+    validations:
+      required: true

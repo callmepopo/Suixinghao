@@ -1,6 +1,8 @@
 # 部署手册（给执行部署的 AI）
 
-> **读者**：替用户执行部署的 AI。人类读者先看[首页的硬件对比](../../README.md#先选硬件)，再把本页链接交给自己的 AI。
+> **读者**：替用户执行部署的 AI。人类读者先看[首页的硬件对比](../../README.md#选择模块)，再把本页链接交给自己的 AI。
+>
+> **先拿到整个仓库**：本页会引用 `docs/` 等目录里的文件，请先 `git clone https://github.com/callmepopo/Suixinghao.git`，不要只读这一页。服务端安装包里也附带本页，但不含 `docs/`。仓库根目录的 `AGENTS.md` 是给项目维护者的，不适用于部署。
 >
 > **完成标准**：用户能用随行号 App 通过 HTTPS 打电话、收发短信，锁屏能收到来电提醒，NAS 重启后自动恢复。第 7 节全部通过才算完成。
 
@@ -130,7 +132,7 @@ docker inspect hideck --format '{{index .Config.Labels "org.opencontainers.image
 # 预期：2.1.23 开头，镜像为 yibaiba/hideck:2.1.23
 ```
 
-版本不是 2.1.23 就停下，原因见[首页](../../README.md#hideck-必须固定-2123不要跟随上游升级)。登录账号是 `admin`，密码在 `$HD/config/config.yaml` 里，让用户自己去看，不要打印到对话里。
+版本不是 2.1.23 就停下，原因见[硬件说明](../../docs/hardware.md#hideck-必须固定-2123)。登录账号是 `admin`，密码在 `$HD/config/config.yaml` 里，让用户自己去看，不要打印到对话里。
 
 ### 3.3 在 HiDeck 里添加模块
 

@@ -70,7 +70,7 @@ def check(name, data):
         return "private or generated artifact type"
     if path.name in FORBIDDEN_NAMES or path.name == ".env" or path.name.endswith(".env"):
         return "live configuration file"
-    if path.suffix.lower() == ".png" and "/Assets.xcassets/" in name:
+    if path.suffix.lower() == ".png" and ("/Assets.xcassets/" in name or path.parent.as_posix() == "docs/images"):
         return None
     if b"\0" in data:
         return "unexpected binary file"

@@ -4,7 +4,7 @@ Suixinghao (随行号) is a free, community-maintained project for connecting an
 
 ## Contact the maintainer
 
-For app, NAS software or official relay questions, bugs and support requests, **[open a support request](https://github.com/callmepopo/Suixinghao/issues/new)**. Sign in to a free GitHub account, enter a short title, describe your question and submit the request. The project maintainer replies in the issue thread. Chinese and English are welcome. **[View existing requests and replies](https://github.com/callmepopo/Suixinghao/issues)** before opening a duplicate.
+For app, NAS software or official relay questions, bugs and support requests, **[open a support request](https://github.com/callmepopo/Suixinghao/issues/new/choose)**. Sign in to a free GitHub account, enter a short title, describe your question and submit the request. The project maintainer replies in the issue thread. Chinese and English are welcome. **[View existing requests and replies](https://github.com/callmepopo/Suixinghao/issues)** before opening a duplicate.
 
 Include the app version/build, NAS software version, iOS version, what you expected, what happened and steps to reproduce. For connection or notification problems, include the error text and whether the problem affects foreground use, background use or a locked screen. Redact screenshots before posting.
 
@@ -25,7 +25,7 @@ GitHub issues are public. Do not post App Keys, passwords, server addresses, pus
 
 随行号是免费、由爱好者维护的技术分享项目。用户自行准备兼容的 4G 模块（推荐移远 EC20，备选 DJI QDC507）、NAS 和 SIM 卡；维护者免费提供 NAS 软件代码、随行号客户端及官方通知中继，不销售账号、订阅、功能解锁或付费中继服务。硬件及运营商费用由用户自行承担。
 
-**[点击这里向维护者求助](https://github.com/callmepopo/Suixinghao/issues/new)**：登录免费 GitHub 账号，填写问题标题、使用步骤、预期结果和实际现象后提交，维护者会在同一问题下回复。请附 App 版本／构建号、NAS 软件版本和 iOS 版本；也可先[查看已有问答](https://github.com/callmepopo/Suixinghao/issues)。志愿维护不承诺固定响应时间。
+**[点击这里向维护者求助](https://github.com/callmepopo/Suixinghao/issues/new/choose)**：登录免费 GitHub 账号，填写问题标题、使用步骤、预期结果和实际现象后提交，维护者会在同一问题下回复。请附 App 版本／构建号、NAS 软件版本和 iOS 版本；也可先[查看已有问答](https://github.com/callmepopo/Suixinghao/issues)。志愿维护不承诺固定响应时间。
 
 连接、短信、通话和中继问题均可在此反馈。App Key 是用户自有 NAS 的访问凭据，不是购买凭证。通讯录仅在手机本地用于姓名和号码匹配，不上传、不在服务器保存通讯录；主动拨号或发短信时，会将目标号码交给自己的 NAS 执行业务。
 

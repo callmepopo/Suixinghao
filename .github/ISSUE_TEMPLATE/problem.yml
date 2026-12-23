@@ -1,0 +1,66 @@
+name: 使用或部署问题 / Problem report
+description: 装不上、连不上、收不到提醒、通话或短信异常
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issue 是公开的。** 请先删掉号码、短信正文、域名和 IP、App Key、密码、推送令牌、IMEI 和卡号，截图也要打码。English is welcome.
+  - type: dropdown
+    id: area
+    attributes:
+      label: 哪类问题 / Area
+      options:
+        - 部署服务端 / Server deployment
+        - App 连接 / App connection
+        - 通话 / Calls
+        - 短信 / SMS
+        - 锁屏推送 / Lock-screen notifications
+        - 其他 / Other
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: 4G 模块 / Module
+      options:
+        - 移远 EC20 / Quectel EC20
+        - DJI QDC507
+        - 其他型号，请在描述里写明 / Other
+        - 不清楚 / Not sure
+    validations:
+      required: true
+  - type: input
+    id: nas
+    attributes:
+      label: NAS 系统和版本 / NAS OS
+      placeholder: 例如 Unraid 7.4.1，x86_64
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: App 和服务端版本 / App and server versions
+      description: 在 App“设置 → 当前状态”里可以看到
+      placeholder: 例如 App 0.2.3（84），服务端 0.2.0，iOS 27.2
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 写明操作步骤、预期结果、实际结果和提示文字。锁屏提醒问题请说明 NAS 是否在中国大陆、有没有给 NAS 配代理。
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志片段 / Logs (optional)
+      description: 只贴 service.log 里相关的几行，先删掉个人信息。
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 确认 / Confirm
+      options:
+        - label: 我已删除号码、短信、地址、Key 和设备标识 / I removed personal data
+          required: true
