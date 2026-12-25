@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -54,6 +55,18 @@ func relayRoute(environment string) (string, string, error) {
 	return endpoint, credential, nil
 }
 
+// Failures that say nothing about the push itself: another attempt may work.
+var (
+	errRelayUnavailable = errors.New("relay delivery unavailable")
+	errRelayResponse    = errors.New("invalid relay response")
+)
+
+// relayRefusal is an HTTP status the relay (or a proxy before it) answered
+// with instead of a delivery result.
+type relayRefusal int
+
+func (s relayRefusal) Error() string { return fmt.Sprintf("relay refused request: HTTP %d", int(s)) }
+
 var relayHTTPClient = &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func forwardRelay(ctx context.Context, input relayPush) (int, string, error) {
@@ -90,15 +103,15 @@ func forwardRelay(ctx context.Context, input relayPush) (int, string, error) {
 	req.Header.Set("Content-Type", "application/json")
 	response, err := relayHTTPClient.Do(req)
 	if err != nil {
-		return 0, "", errors.New("relay delivery unavailable")
+		return 0, "", errRelayUnavailable
 	}
 	defer response.Body.Close()
 	if response.StatusCode != 200 && response.StatusCode != 502 {
-		return 0, "", errors.New("relay refused request")
+		return 0, "", relayRefusal(response.StatusCode)
 	}
 	var result relayResult
 	if json.NewDecoder(io.LimitReader(response.Body, 1024)).Decode(&result) != nil {
-		return 0, "", errors.New("invalid relay response")
+		return 0, "", errRelayResponse
 	}
 	if response.StatusCode == 200 && result.Status != 200 {
 		return 0, "", errors.New("invalid relay success")

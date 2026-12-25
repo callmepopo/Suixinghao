@@ -10,10 +10,12 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -208,32 +210,80 @@ func purgeVoIPForHash(hash string) {
 	}
 }
 
+// A lost push means a missed call, so failures that may pass are tried again
+// while the call still rings. The same call never rings twice: the relay
+// answers a delivered call_id from memory, and the App knows it as one call.
+var (
+	voipAttemptTimeout = 4 * time.Second
+	voipRetryDelays    = []time.Duration{time.Second, 2 * time.Second}
+)
+
 func sendIncomingPushes(ctx context.Context, callID string) {
 	devices, err := activeVoIPDevices()
 	if err != nil {
 		log.Printf("VoIP 令牌读取失败: %v", err)
 		return
 	}
-	if len(devices) == 0 {
-		return
-	}
+	// Each phone on its own: one that needs retries must not delay the others.
+	var wg sync.WaitGroup
 	for _, device := range devices {
-		requestCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sendIncomingPush(ctx, device, callID)
+		}()
+	}
+	wg.Wait()
+}
+
+func sendIncomingPush(ctx context.Context, device voipDevice, callID string) {
+	for attempt := 0; ; attempt++ {
+		requestCtx, cancel := context.WithTimeout(ctx, voipAttemptTimeout)
 		status, reason, err := dispatchVoIP(requestCtx, device, callID)
 		cancel()
-		if err != nil {
-			log.Printf("VoIP 推送失败: %v", err)
-			continue
+		switch {
+		case err != nil:
+			log.Printf("VoIP 推送失败（第 %d 次）: %v", attempt+1, err)
+		case status == 200:
+			if attempt == 0 {
+				log.Print("VoIP 推送已由 APNs 接收")
+			} else {
+				log.Printf("VoIP 推送已由 APNs 接收（第 %d 次）", attempt+1)
+			}
+			return
+		default:
+			log.Printf("VoIP 推送被 APNs 拒绝（第 %d 次）: HTTP %d %s", attempt+1, status, reason)
+			if status == 410 || reason == "BadDeviceToken" || reason == "Unregistered" {
+				removeVoIPDevice(device)
+				return
+			}
 		}
-		if status == 200 {
-			log.Print("VoIP 推送已由 APNs 接收")
-			continue
+		if attempt >= len(voipRetryDelays) || !pushMayPass(status, err) {
+			return
 		}
-		log.Printf("VoIP 推送被 APNs 拒绝: HTTP %d %s", status, reason)
-		if status == 410 || reason == "BadDeviceToken" || reason == "Unregistered" {
-			removeVoIPDevice(device)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(voipRetryDelays[attempt]):
+		}
+		if v := phone.snapshot(); v.State != "ringing" || v.CallID != callID {
+			return
 		}
 	}
+}
+
+// pushMayPass tells a passing failure (network, busy, an earlier attempt still
+// in progress) from one that would only repeat (configuration, authorization).
+func pushMayPass(status int, err error) bool {
+	var refusal relayRefusal
+	var transport *url.Error
+	switch {
+	case errors.As(err, &refusal):
+		return refusal == 409 || refusal == 429 || refusal >= 500
+	case err != nil:
+		return errors.Is(err, errRelayUnavailable) || errors.Is(err, errRelayResponse) || errors.As(err, &transport)
+	}
+	return status == 0 || status == 429 || status >= 500
 }
 
 func removeVoIPDevice(target voipDevice) {
