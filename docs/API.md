@@ -63,12 +63,14 @@ POST phone请求及成功200响应：
 | 操作 | JSON | 条件 |
 |---|---|---|
 | state | `{"action":"state"}` | 与GET status相同 |
-| dial | `{"action":"dial","number":"<number>"}` | 先建立同会话声音连接，模块idle |
+| dial | `{"action":"dial","number":"<number>"}` | 先建立同会话声音连接，模块idle；串口模式可能先等待，见下 |
 | answer | `{"action":"answer","call_id":"<current-id>"}` | 当前ringing；先建立声音连接 |
 | hangup / 拒接 | `{"action":"hangup","call_id":"<current-id>"}` | 必须当前ID；已有所有者时由原会话操作 |
 | dtmf | `{"action":"dtmf","call_id":"<current-id>","digit":"1"}` | active；0–9、*、#、A–D |
 
 响应为状态快照；HTTP200不等于对方接听或听到声音。拨号仅接受数字或国际号码前导+，拒绝AT注入。11位国内手机号补+86；3～6位短号、本地7～8位座机、带区号10～12位座机、400/800十位号码按原号；完整国际号码+后7～15位数字。格式规则不等于当地可接通，短信规则独立。
+
+串口模式（EC20）下，上一通结束时还在送声音的（通常是对方先挂断），12秒内再dial会等够再拨出，响应最慢约13秒，客户端时限应不少于15秒（App从点拨号起算正好15秒，所以这个间隔不能再加长）。等待期间断开声音连接即取消，返回409“拨号已取消”；期间有来电则返回409“设备已有通话”。两种情况都不会拨出。
 
 诊断响应字段：server_version、module_available、module_checked_at、module_rtt_ms、sim_status、network_status、network_checked_at、可选signal_rssi(0～31)、signal_sinr(dB)、signal_rsrp(dBm)、network_duplex(FDD/TDD)、network_band(如Band 39)。时间为RFC3339；没有设备/SIM标识和原始AT文本。控制worker仅空闲时分轮读取CPIN/CEREG/QCSQ/QNWINFO（服务0.1.15起；模块拒绝QCSQ后改用CSQ，此时无sinr/rsrp），signal_rssi由QCSQ的RSSI换算以兼容旧App；连续3轮QCSQ失败才改用CSQ。诊断结果按整轮更新，查询失败时sim_status为“未就绪”、network_status为“状态未知”。App在sim_status非就绪或network_status为未注册／正在搜索／注册被拒绝时，于拨号页待机状态旁提示。SINR是信号干净度，决定对方是否听到断续；CSQ是信号＋噪声的总功率，噪声变大时反而升高，不宜作质量判断。每轮完成至少间隔30秒；通话时用缓存，LTE注册不能证明IMS语音可用。
 
@@ -155,7 +157,7 @@ GET响应含generated_at、retention_days=30、summaries、outages、events。su
 
 ### 接通前音频
 
-服务端0.1.1对拥有音频会话的呼出拨号阶段建立模块声音链路，status的state仍为dialing、media可为true；media只表示链路建立，不代表对方已接听。音频帧格式不变，服务端接通前仅向模块写静音，接通后才允许麦克风帧；录音也从active后开始。App0.1.1在dialing且media=true时允许下行播放，取消合成本地等待音，不将早期音频标记为接听或已接通。是否有运营商提示、回铃或彩铃取决于模块和运营商。
+服务端0.1.1对拥有音频会话的呼出拨号阶段建立模块声音链路，status的state仍为dialing、media可为true；media只表示链路建立，不代表对方已接听。音频帧格式不变，服务端接通前不送麦克风声音（声卡模式写静音，串口模式不写），接通后才允许麦克风帧；录音也从active后开始。App0.1.1在dialing且media=true时允许下行播放，取消合成本地等待音，不将早期音频标记为接听或已接通。是否有运营商提示、回铃或彩铃取决于模块和运营商。
 
 ## 日常通话诊断 v2
 

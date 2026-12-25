@@ -121,15 +121,19 @@ var moduleRoute = func(action string) error {
 }
 
 // prepareCall releases any earlier call's audio route before dialing or
-// answering; in serial mode it also switches the module's voice to the tty.
+// answering; in serial mode it also switches the module's voice to the tty and
+// opens that, so the call's audio is read from its first frame.
 var prepareCall = func() error {
 	if err := moduleRoute("stop"); err != nil {
 		return err
 	}
-	if serialVoiceMode() {
-		return prepareSerialVoice()
+	if !serialVoiceMode() {
+		return nil
 	}
-	return nil
+	if err := prepareSerialVoice(); err != nil {
+		return err
+	}
+	return moduleRoute("open")
 }
 var mediaOff = func() { os.Remove(callFlag); time.Sleep(400 * time.Millisecond) }
 var mediaOn = func(run string) error {
@@ -162,7 +166,12 @@ func (p *controller) snapshot() phoneView {
 }
 func (p *controller) stopMedia() {
 	mediaOff()
-	if p.run != "" {
+	p.releaseRoute()
+}
+func (p *controller) releaseRoute() {
+	// A serial port is open from before the dial or answer command, p.run is only
+	// set once the call shows up.
+	if p.run != "" || serialVoiceMode() {
 		if moduleRoute("stop") != nil {
 			p.view.Message = "模块音频释放失败，请检查设备"
 		}
@@ -179,9 +188,21 @@ func (p *controller) finish() {
 	p.audioLost = time.Time{}
 }
 func (p *controller) terminate(message string) {
-	p.stopMedia()
+	serial := serialVoiceMode()
+	if serial {
+		// Uplink audio left in the module blocks the next call: stop sending, let
+		// it play out during mediaOff's pause, and read on until it has hung up.
+		muteSerialVoice()
+		mediaOff()
+	} else {
+		p.stopMedia()
+	}
 	p.view.Message = message
-	if _, e := phoneAT("", "ATH"); e != nil {
+	_, e := phoneAT("", "ATH")
+	if serial {
+		p.releaseRoute()
+	}
+	if e != nil {
 		p.ending = true
 		p.view.Message = "挂断待重试：" + message
 	} else {
@@ -277,9 +298,23 @@ func (p *controller) tick() {
 			p.terminate("声音启动失败")
 			return
 		}
+		if p.view.State == "active" {
+			speakSerialVoice()
+		}
 		sampleCallSignal(time.Now())
 		sampleCallRadio(time.Now())
 	}
+}
+
+// connectPoll replaces the one-second poll while a call is being set up in
+// serial mode, where the uplink waits for the call to connect.
+const connectPoll = 250 * time.Millisecond
+
+func (p *controller) pollInterval() time.Duration {
+	if serialVoiceMode() && p.owned && p.failures == 0 && p.view.State != "active" {
+		return connectPoll
+	}
+	return time.Second
 }
 func watchPhone(ctx context.Context) {
 	mediaOff()
@@ -298,6 +333,7 @@ func watchPhone(ctx context.Context) {
 		sampleNetworkIdle()
 		incoming := phone.view.Available && phone.view.State == "ringing" && phone.view.CallID != "" && phone.view.CallID != previous
 		callID := phone.view.CallID
+		interval := phone.pollInterval()
 		phone.Unlock()
 		if incoming {
 			queueIncomingPush(callID)
@@ -305,9 +341,34 @@ func watchPhone(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Second):
+		case <-time.After(interval):
 		}
 	}
+}
+
+// waitRedial holds a dial back while the module's voice path is still stuck on
+// the last call. The caller holds p's lock; it is released meanwhile, so incoming
+// calls still show up. gone reports that the client hung up or left.
+func (p *controller) waitRedial(ctx context.Context, key string) (waited, gone bool) {
+	for wait := serialRedialWait(); wait > 0; wait = serialRedialWait() {
+		if !waited {
+			waited = true
+			log.Printf("上一通刚由对方结束，等 %.1f 秒再拨出", wait.Seconds())
+		}
+		p.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-time.After(min(wait, 100*time.Millisecond)):
+		}
+		p.Lock()
+		if ctx.Err() != nil || p.audioOwner != key {
+			return waited, true
+		}
+		if p.view.State != "idle" || p.owned {
+			return waited, false
+		}
+	}
+	return waited, false
 }
 
 // 音频帧计数：区分"手机没上行"与"手机没下行"，只在内存统计。
@@ -409,12 +470,30 @@ func phoneAction(w http.ResponseWriter, r *http.Request) {
 	phone.observe(parseCall(s))
 	switch req.Action {
 	case "dial":
-		if phone.view.State != "idle" || phone.owned || phone.ending {
+		busy := func() bool { return phone.view.State != "idle" || phone.owned || phone.ending }
+		if busy() {
 			fail("设备已有通话")
 			return
 		}
+		waited, gone := phone.waitRedial(r.Context(), key)
+		if gone {
+			log.Print("等待期间手机已取消，不拨出")
+			fail("拨号已取消")
+			return
+		}
+		if waited { // a call may have come in meanwhile
+			if s, e = phoneAT("", "AT+CLCC"); e != nil {
+				fail(e.Error())
+				return
+			}
+			phone.observe(parseCall(s))
+			if busy() {
+				fail("设备已有通话")
+				return
+			}
+		}
 		if prepareCall() != nil {
-			fail("无法释放旧音频路由")
+			fail("无法准备音频")
 			return
 		}
 		phone.owned = true

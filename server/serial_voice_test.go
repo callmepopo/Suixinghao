@@ -215,10 +215,18 @@ func startSerialEar(listener *serialListener) *serialEar {
 	return ear
 }
 
+// startTalkingPump starts a pump in the middle of a connected call.
+func startTalkingPump(port *fakeSerialPort) *serialPump {
+	pump := startSerialPump(port)
+	pump.live.Store(true)
+	pump.speak()
+	return pump
+}
+
 func newSerialTestCall(t *testing.T) (*fakeSerialPort, *serialPump, *serialListener) {
 	t.Helper()
 	port := newFakeSerialPort()
-	pump := startSerialPump(port)
+	pump := startTalkingPump(port)
 	t.Cleanup(pump.close)
 	port.checkUplink(t, pump)
 	return port, pump, attachSerialListener(t, pump)
@@ -466,7 +474,7 @@ func checkSerialBatches(t *testing.T, pieces int) {
 	const transfer, batches = 4096, 8
 	const batchEvery = 256 * time.Millisecond
 	port := newFakeSerialPort()
-	pump := startSerialPump(port)
+	pump := startTalkingPump(port)
 	t.Cleanup(pump.close)
 	listener := attachSerialListener(t, pump)
 	start := time.Now()
@@ -571,7 +579,7 @@ func TestSerialPumpPortStall(t *testing.T) {
 	port := newFakeSerialPort()
 	start := time.Now()
 	port.stallFrom, port.stallEvery, port.stallFor = start.Add(150*time.Millisecond), 250*time.Millisecond, 200*time.Millisecond
-	pump := startSerialPump(port)
+	pump := startTalkingPump(port)
 	t.Cleanup(pump.close)
 	port.checkUplink(t, pump) // the lead goes out before the phone writes
 	listener := attachSerialListener(t, pump)
@@ -832,23 +840,26 @@ func TestSerialRoute(t *testing.T) {
 		ports = append(ports, port)
 		return port, nil
 	}
-	start := func() *serialPump {
+	open := func(action string) *serialPump {
 		t.Helper()
 		before := len(ports)
-		if err := serialRoute("start"); err != nil {
+		if err := serialRoute(action); err != nil {
 			t.Fatal(err)
 		}
 		pump := currentSerialPump()
 		if len(ports) != before+1 || pump == nil || pump.port != ports[before] {
-			t.Fatal("start did not install the newly opened port")
+			t.Fatalf("%s did not install a newly opened port", action)
 		}
 		return pump
 	}
 
-	first := start()
-	second := start()
+	first := open("open")
+	second := open("open")
 	if first == second || ports[0].closes.Load() != 1 || ports[1].closes.Load() != 0 {
-		t.Fatal("restart must replace the old pump and close only its port")
+		t.Fatal("open must replace the old pump and close only its port")
+	}
+	if err := serialRoute("start"); err != nil || currentSerialPump() != second || len(ports) != 2 {
+		t.Fatalf("start = %v, want the port opened ahead of the call kept", err)
 	}
 	if len(commands) != 0 {
 		t.Fatalf("unexpected AT commands on start: %q", commands)
@@ -864,13 +875,14 @@ func TestSerialRoute(t *testing.T) {
 	if len(commands) != 0 {
 		t.Fatalf("stop sent AT commands %q, want none", commands)
 	}
-	start()
+	open("start").close() // the port fails between the dial command and the call showing up
+	open("start")
 	openErr = errors.New("port unavailable")
-	if err := serialRoute("start"); !errors.Is(err, openErr) {
-		t.Fatalf("start = %v, want open error", err)
+	if err := serialRoute("open"); !errors.Is(err, openErr) {
+		t.Fatalf("open = %v, want open error", err)
 	}
-	if currentSerialPump() != nil || ports[2].closes.Load() != 1 {
-		t.Fatal("failed restart left the old pump or port open")
+	if currentSerialPump() != nil || ports[3].closes.Load() != 1 {
+		t.Fatal("failed open left the old pump or port open")
 	}
 	if err := serialRoute("start"); !errors.Is(err, openErr) || currentSerialPump() != nil {
 		t.Fatalf("start with no pump and unavailable port: got %v, want open error and no pump", err)
@@ -1060,8 +1072,12 @@ func TestPrepareCallSwitchesSerialVoiceWithOneRetry(t *testing.T) {
 			if (err != nil) != test.wantErr || sets != test.wantSets {
 				t.Fatalf("err=%v sets=%d, want error %t and %d sets", err, sets, test.wantErr, test.wantSets)
 			}
-			if !slices.Equal(routes, []string{"stop"}) {
-				t.Fatalf("routes = %q, want one stop", routes)
+			want := []string{"stop"}
+			if test.serial && !test.wantErr {
+				want = []string{"stop", "open"} // read the call's audio from its first frame
+			}
+			if !slices.Equal(routes, want) {
+				t.Fatalf("routes = %q, want %q", routes, want)
 			}
 		})
 	}

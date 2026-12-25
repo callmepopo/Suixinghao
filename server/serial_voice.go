@@ -23,13 +23,26 @@ import (
 // The module paces the call: every frame it sends lets one frame go back, plus a
 // small lead, so the uplink follows the module's clock rather than the host's.
 //
-// On most EC20 dial-out calls of 12-15 the port stopped taking uplink audio for
-// 0.17-0.4 s about every quarter second, while its downlink kept coming frame
-// by frame. With the write inline, each stall held up the phone's audio and
-// then asked for a dozen frames at once; half of one call's uplink went out as
-// silence. The port write therefore runs behind a queue: credits take the
-// phone's frames on time, and the queue catches up when the port takes data
-// again.
+// Two traits of the EC20, measured on 12-25, shape how a call starts and ends.
+//
+// It sends from about 0.2 s after the dial command, whether or not anyone reads.
+// A port opened later finds a backlog, and answering that frame for frame fills
+// the module's uplink buffer for the rest of the call: the far end hears the
+// phone up to a second late, and the port takes no data for 0.2-0.4 s at a time.
+// So the port is opened before the dial or answer command, what an earlier call
+// left in it is dropped (begin), and the uplink starts once the call connects
+// (speak).
+//
+// A call that ends while the uplink is running leaves the module's voice path
+// stuck for about 10 s. The next call placed in that time connects, but the far
+// end hears nothing for all of it. Hanging up therefore stops the uplink first
+// and lets the module play out what it holds (mute). When the far end hangs up
+// first there is no time for that, and the next dial waits (serialRedialWait).
+//
+// Should the port stall all the same, its write runs behind a queue: credits
+// take the phone's frames on time, and the queue catches up when the port takes
+// data again. With the write inline, half of one call's uplink went out as
+// silence.
 //
 // The module may also hand its audio over in batches (seen at call start). A gap
 // of serialBatchGap or more switches the pump to steady pacing: a 20 ms tick
@@ -37,10 +50,10 @@ import (
 // phone gets each batch at the pace it was spoken. Frame-by-frame delivery is
 // paced as before.
 //
-// On the same dial-out calls whose uplink stalls, the module's downlink is also
-// shifted by one byte for the whole call, and every sample is heard as loud
-// noise (EC20, 12-15 and 12-22). serialSkew tells from the audio itself; the
-// read loop mutes a suspect frame and drops one byte once a second one follows.
+// A backlog can also overrun the tty buffer, which holds an odd 4095 bytes; the
+// rest of the downlink is then shifted by one byte, and every sample is heard as
+// loud noise. serialSkew tells from the audio itself; the read loop mutes a
+// suspect frame and drops one byte once a second one follows.
 
 const (
 	serialFrameBytes = 320 // 20 ms
@@ -55,7 +68,16 @@ const (
 	serialUpWait   = 20 * time.Millisecond  // how long credits wait for a listener that is writing
 	serialUpIdle   = 100 * time.Millisecond // a listener that wrote nothing for this long is idle
 	serialStall    = 60 * time.Millisecond  // a port write this slow counts as a stall
+
+	serialQuiet    = 50 * time.Millisecond  // no data for this long: leftovers are out, or the call is over
+	serialQuietMax = 300 * time.Millisecond // give up waiting for quiet
+	serialPlayOut  = 250 * time.Millisecond // uplink silence before a call ends that leaves the module clean
 )
+
+// serialRedialGap is how long after an unclean end the module's voice path works
+// again: calls 10 s later could still fail, none did from 11 s on. It has little
+// room to grow: the App gives up on a call that is not set up within 15 s.
+var serialRedialGap = 12 * time.Second
 
 // serialBatchHold is how long steady pacing outlasts the last batch gap.
 var serialBatchHold = 10 * time.Second
@@ -240,7 +262,19 @@ func prepareSerialVoice() error {
 
 var serialSession struct {
 	sync.Mutex
-	pump *serialPump
+	pump    *serialPump
+	unclean time.Time // when the last call ended with its uplink still running
+}
+
+// serialRedialWait is how much longer a dial has to wait; not positive if it can
+// go ahead.
+func serialRedialWait() time.Duration {
+	serialSession.Lock()
+	defer serialSession.Unlock()
+	if serialSession.unclean.IsZero() {
+		return 0
+	}
+	return serialRedialGap - time.Since(serialSession.unclean)
 }
 
 func currentSerialPump() *serialPump {
@@ -249,18 +283,36 @@ func currentSerialPump() *serialPump {
 	return serialSession.pump
 }
 
-// serialRoute replaces module-route.sh in serial mode: "stop" closes the
-// call's pump; "start" opens the tty for this call. The pump stays up for the
+// speakSerialVoice and muteSerialVoice switch the uplink of the current call, if
+// its audio runs over the serial port.
+func speakSerialVoice() {
+	if pump := currentSerialPump(); pump != nil {
+		pump.speak()
+	}
+}
+
+func muteSerialVoice() {
+	if pump := currentSerialPump(); pump != nil {
+		pump.mute()
+	}
+}
+
+// serialRoute replaces module-route.sh in serial mode. "open" opens the tty ahead
+// of the dial or answer command; "start" keeps that port, or opens one if it has
+// failed meanwhile; "stop" closes it after the call. The pump stays up for the
 // whole call, so a client that reconnects does not leave the module without a
 // reader. The module itself is switched in prepareCall, before each call: just
 // after a call ends it refuses to change the voice route.
 func serialRoute(action string) error {
 	switch action {
-	case "start":
+	case "open", "start":
 		serialSession.Lock()
 		defer serialSession.Unlock()
-		if serialSession.pump != nil {
-			serialSession.pump.close()
+		if old := serialSession.pump; old != nil {
+			if action == "start" && old.alive() {
+				return nil
+			}
+			old.close()
 			serialSession.pump = nil
 		}
 		port, err := openSerialVoice()
@@ -268,18 +320,31 @@ func serialRoute(action string) error {
 			log.Printf("串口语音打开失败: %v", err)
 			return err
 		}
-		serialSession.pump = startSerialPump(port)
-		log.Print("串口语音已打开")
+		pump := startSerialPump(port)
+		stale := pump.begin()
+		serialSession.pump = pump
+		log.Printf("串口语音已打开: 清掉旧声音 %d 字节", stale)
+		if since := time.Since(serialSession.unclean); since < serialRedialGap {
+			log.Printf("上一通 %.1f 秒前结束时还在送声音，这一通对方可能听不到", since.Seconds())
+		}
 		return nil
 	case "stop":
 		serialSession.Lock()
 		pump := serialSession.pump
 		serialSession.pump = nil
 		serialSession.Unlock()
-		if pump != nil {
-			pump.close()
-			log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最长间隔=%dms 等帧=%d 写入卡顿=%d 最长卡顿=%dms 对齐=%d 对齐静音帧=%d 奇数到货=%d", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.gapMax.Load(), pump.waited.Load(), pump.stalls.Load(), pump.stallMax.Load(), pump.realigned.Load(), pump.muted.Load(), pump.oddReads.Load())
+		if pump == nil {
+			return nil
 		}
+		pump.waitQuiet()
+		end, clean := pump.ending()
+		if !clean {
+			serialSession.Lock()
+			serialSession.unclean = end
+			serialSession.Unlock()
+		}
+		pump.close()
+		log.Printf("串口语音已关闭: 下行帧=%d 上行帧=%d 静音帧=%d 丢弃下行=%d 成批=%d 最长间隔=%dms 等帧=%d 写入卡顿=%d 最长卡顿=%dms 对齐=%d 对齐静音帧=%d 奇数到货=%d 收尾正常=%t", pump.framesIn.Load(), pump.framesOut.Load(), pump.silent.Load(), pump.dropped.Load(), pump.batches.Load(), pump.gapMax.Load(), pump.waited.Load(), pump.stalls.Load(), pump.stallMax.Load(), pump.realigned.Load(), pump.muted.Load(), pump.oddReads.Load(), clean)
 		return nil
 	}
 	return fmt.Errorf("未知的声音路由动作 %q", action)
@@ -304,12 +369,21 @@ type serialPump struct {
 	lastUp  atomic.Int64 // UnixNano of the listener's last queued frame
 	writers atomic.Int32 // listener writes waiting for room
 
+	live atomic.Bool // the call's audio has begun; until then input is dropped
+	talk atomic.Bool // the uplink is on: connected and not hanging up
+
+	lastIn, lastOut atomic.Int64 // UnixNano of the last data from the module and the last frame it took
+	writing         atomic.Int64 // UnixNano when the port write in progress began, 0 if none
+
 	framesIn, framesOut, silent, dropped atomic.Uint64
 	batches, gapMax, waited              atomic.Uint64 // gapMax in ms
 	stalls, stallMax                     atomic.Uint64 // stallMax in ms
 	realigned, muted, oddReads           atomic.Uint64
+	stale                                atomic.Uint64 // bytes dropped before the call's audio began
 }
 
+// startSerialPump starts reading the port. Input is dropped until begin, and
+// nothing is written until speak.
 func startSerialPump(port io.ReadWriteCloser) *serialPump {
 	p := &serialPump{
 		port: port,
@@ -319,11 +393,81 @@ func startSerialPump(port io.ReadWriteCloser) *serialPump {
 		done: make(chan struct{}),
 		hold: serialBatchHold,
 	}
-	p.wake <- struct{}{} // write the lead at once
+	p.lastIn.Store(time.Now().UnixNano())
 	go p.readLoop()
 	go p.writeLoop()
 	go p.portLoop()
 	return p
+}
+
+// begin starts the call's audio. Leftovers of an earlier call arrive as soon as
+// the port opens, the new call's first frame only after the dial command, so a
+// short quiet spell separates the two. It returns the number of bytes dropped.
+func (p *serialPump) begin() uint64 {
+	p.waitQuiet()
+	p.live.Store(true)
+	return p.stale.Load()
+}
+
+// speak turns the uplink on once the call is connected.
+func (p *serialPump) speak() {
+	if p.talk.Swap(true) {
+		return
+	}
+	select {
+	case p.wake <- struct{}{}: // write the lead at once
+	default:
+	}
+}
+
+// mute turns the uplink off ahead of hanging up.
+func (p *serialPump) mute() { p.talk.Store(false) }
+
+func (p *serialPump) alive() bool {
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
+	}
+}
+
+// waitQuiet returns once the module has sent nothing for serialQuiet.
+func (p *serialPump) waitQuiet() {
+	for end := time.Now().Add(serialQuietMax); ; {
+		rest := min(serialQuiet-time.Since(time.Unix(0, p.lastIn.Load())), time.Until(end))
+		if rest <= 0 {
+			return
+		}
+		select {
+		case <-p.done:
+			return
+		case <-time.After(rest):
+		}
+	}
+}
+
+// ending tells when the call's audio stopped and whether the module had time to
+// play out the uplink. It had not if its own audio stopped soon after our last
+// frame. A port that stalled had filled the module's buffer, about half a second
+// of audio, which the pause before hanging up does not cover either.
+func (p *serialPump) ending() (at time.Time, clean bool) {
+	in, out := p.lastIn.Load(), p.lastOut.Load()
+	if began := p.writing.Load(); began != 0 {
+		p.noteStall(time.Since(time.Unix(0, began)))
+	}
+	clean = p.framesOut.Load() == 0 || time.Duration(in-out) >= serialPlayOut
+	return time.Unix(0, max(in, out)), clean && p.writing.Load() == 0 && p.stalls.Load() == 0
+}
+
+func (p *serialPump) noteStall(took time.Duration) {
+	if took < serialStall {
+		return
+	}
+	p.stalls.Add(1)
+	if ms := uint64(took.Milliseconds()); ms > p.stallMax.Load() {
+		p.stallMax.Store(ms)
+	}
 }
 
 func (p *serialPump) readLoop() {
@@ -333,6 +477,13 @@ func (p *serialPump) readLoop() {
 	suspect, skip := false, 0
 	for {
 		n, err := p.port.Read(buf)
+		if n > 0 {
+			p.lastIn.Store(time.Now().UnixNano())
+		}
+		if !p.live.Load() {
+			p.stale.Add(uint64(n))
+			n = 0
+		}
 		if n%2 == 1 {
 			p.oddReads.Add(1)
 		}
@@ -489,6 +640,7 @@ func (p *serialPump) writeLoop() {
 	tick := time.NewTicker(serialFrame)
 	defer tick.Stop()
 	var written uint64
+	talking := false
 	for {
 		ticked := false
 		select {
@@ -497,6 +649,21 @@ func (p *serialPump) writeLoop() {
 		case <-p.wake:
 		case <-tick.C:
 			ticked = true
+		}
+		if !p.talk.Load() {
+			// The module gets nothing, but the phone's audio is still taken at the
+			// module's pace, so none of it turns up late.
+			talking = false
+			for ; written < p.framesIn.Load(); written++ {
+				select {
+				case <-p.up:
+				default:
+				}
+			}
+			continue
+		}
+		if !talking {
+			talking, written = true, p.framesIn.Load()
 		}
 		// Every frame from the module lets one frame go back, plus the lead.
 		// Between batches the tick keeps feeding the module, one frame at a
@@ -526,17 +693,19 @@ func (p *serialPump) portLoop() {
 		case <-p.done:
 			return
 		case frame := <-p.out:
+			if !p.talk.Load() {
+				continue // muted while this frame was queued
+			}
 			began := time.Now()
-			if _, err := p.port.Write(frame); err != nil {
+			p.writing.Store(began.UnixNano())
+			_, err := p.port.Write(frame)
+			p.lastOut.Store(time.Now().UnixNano())
+			p.writing.Store(0)
+			if err != nil {
 				p.fail(fmt.Errorf("串口写入结束: %w", err))
 				return
 			}
-			if took := time.Since(began); took >= serialStall {
-				p.stalls.Add(1)
-				if ms := uint64(took.Milliseconds()); ms > p.stallMax.Load() {
-					p.stallMax.Store(ms)
-				}
-			}
+			p.noteStall(time.Since(began))
 			p.framesOut.Add(1)
 		}
 	}
