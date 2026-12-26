@@ -84,14 +84,14 @@ GET recording返回 `{"enabled":false}`；POST同JSON返回当前开关，仅影
 
 ## 短信与设备（App Key）
 
-这些接口使用App Key，不能用电话会话替代。服务按固定白名单调用HiDeck HTTP API，仅新增历史短信删除，不开放任意AT、配置或任意URL代理。成功响应按HiDeck 2.1.23透传，最大4MiB；上游非2xx状态保留但错误正文统一为固定描述。
+这些接口使用App Key，不能用电话会话替代。服务按固定白名单调用HiDeck HTTP API，仅新增历史短信删除，不开放任意AT、配置或任意URL代理。成功响应按HiDeck 2.1.24透传，最大4MiB；上游非2xx状态保留但错误正文统一为固定描述。
 
 | 方法 / 路径 | 参数/响应 |
 |---|---|
 | GET `/app/devices` | 对象 `{"devices":[...],"device_limit":...}`；服务端0.2.0起devices只含本服务配置的设备（`VOICE_WEB_DEVICE_ID`），HiDeck管的其他设备不出现；每个设备含id/name/running/healthy/modem等上游字段，客户端可忽略device_limit和未知字段；响应可能含SIM/设备标识，不能整包写日志 |
 | GET `/app/sms/contacts` | 可选device_id、limit、before_ts；返回SMSContact数组，按last_timestamp倒序；服务端0.2.0起去掉属于HiDeck其他设备的联系人（卡不在任何设备里的历史联系人保留），返回条数可能少于limit |
 | GET `/app/sms/thread` | 必填peer，加iccid或device_id/imsi选择器；limit、before_ts、before_id分页；返回SMSMessage数组，timestamp/id倒序 |
-| POST `/app/sms/send` | 仅device_id/phone/message；正文≤32KiB；phone/message必填；200为上游提交成功；服务端0.2.0起device_id须为本服务设备，否则400，省略时由服务端补上。phone原样转给上游：固定版本HiDeck把6位以上号码一律编码为国际号码，国内手机号须带`+86`（App自动补），11位裸号会被当成以1开头的国际号码而发不到；6位及以下纯数字短号码按原样发送 |
+| POST `/app/sms/send` | 仅device_id/phone/message；正文≤32KiB；phone/message必填；200为上游提交成功；服务端0.2.0起device_id须为本服务设备，否则400，省略时由服务端补上。phone原样转给上游：固定版本HiDeck只把带`+`的当国际号码，其他（短号、`106`平台号、11位裸号）按国内号码原样发送；App给国内手机号补`+86` |
 | PATCH `/app/sms/thread` | query仅业务必需iccid/peer；JSON `{"through_id":12}` 正整数，正文≤128字节 |
 
 查询实际只转发device_id/peer/iccid/imsi/limit/before_ts/before_id，其他参数不会到上游。上游联系人支持before_peer，但当前本服务未转发，不应宣称完整同时间戳分页。limit默认50、上游最多200，App会话当前最多显示最近100条。before_ts使用RFC3339；thread可同时用before_ts与before_id避免同时间戳跳页。iccid不能与device_id/imsi同时用；thread优先使用列表中原样返回的iccid和peer。国际号码+必须URL编码为%2B。contacts的iccid/imsi兼容参数不代表独立卡片筛选能力，以device_id筛选为准。
@@ -144,7 +144,7 @@ GET响应含generated_at、retention_days=30、summaries、outages、events。su
 
 ## 兼容与验证
 
-根版本与API v1含义分开：版本标识发布批次，v1标识现有契约。新增可选字段由客户端忽略，变更既有路径/字段/鉴权需要先更新双方及兼容测试。HiDeck 2.1.23后台HMAC凭据适配读取宿主私有配置，仅内存生成5分钟凭据；上游鉴权变更后必须重验，不能自动升级latest。
+根版本与API v1含义分开：版本标识发布批次，v1标识现有契约。新增可选字段由客户端忽略，变更既有路径/字段/鉴权需要先更新双方及兼容测试。HiDeck 2.1.24后台HMAC凭据适配读取宿主私有配置，仅内存生成5分钟凭据；上游鉴权变更后必须重验，不能自动升级latest。
 
 核心检查：Key摘要持久化/撤销/权限隔离、号码与AT注入拒绝、通话ID/所有权、PCM/SSE/心跳、短信列表/分页/已读/响应上限、缓存诊断、历史去重/未知区间、APNs环境/固定文案。服务Go race/vet、本地模拟及编译通过不等于新部署真机电话/短信/锁屏通过，最终按 [验收清单](requirements.md) 记录。
 

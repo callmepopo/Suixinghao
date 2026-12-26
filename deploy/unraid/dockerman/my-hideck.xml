@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>hideck</Name>
-  <Repository>yibaiba/hideck:2.1.23</Repository>
+  <Repository>yibaiba/hideck:2.1.24</Repository>
   <Registry>https://hub.docker.com/r/yibaiba/hideck</Registry>
   <Network>host</Network>
   <MyIP/>
@@ -9,7 +9,7 @@
   <Privileged>true</Privileged>
   <Support>https://github.com/yibaiba/hideck</Support>
   <Project>https://github.com/yibaiba/hideck</Project>
-  <Overview>PINNED: keep HiDeck at 2.1.23. Do not switch to latest and do not apply updates; Suixinghao is verified only with this version. HiDeck 2.1.23 is an external dependency for SMS and the AT command queue. The Suixinghao host service provides the phone API and test web UI separately. Host networking, privileged mode and /dev passthrough require an isolated trusted host. PolyForm Noncommercial 1.0.0 applies to HiDeck.</Overview>
+  <Overview>PINNED: keep HiDeck at 2.1.24. Do not switch to latest and do not apply updates; Suixinghao is verified only with this version. HiDeck 2.1.24 is an external dependency for SMS and the AT command queue. The Suixinghao host service provides the phone API and test web UI separately. Host networking, privileged mode and /dev passthrough require an isolated trusted host. PolyForm Noncommercial 1.0.0 applies to HiDeck.</Overview>
   <Category>Network:Other Tools:</Category>
   <WebUI>http://[IP]:[PORT:7577]/</WebUI>
   <TemplateURL/>
