@@ -54,3 +54,42 @@ struct CallSession {
         return call
     }
 }
+
+/// What the phone service says about a pushed call. Getting no answer from the
+/// service is `unknown`; only the service itself can say that the call ended.
+enum IncomingLookup: Equatable {
+    case present(caller: String?) // nil: the caller hides the number
+    case ended
+    case unknown
+}
+
+extension CallStatus {
+    func incoming(_ id: String) -> IncomingLookup {
+        guard available else { return .unknown } // The module is silent; state and call_id may be stale.
+        guard state != "idle", call_id == id else { return .ended }
+        return .present(caller: caller.flatMap { $0.isEmpty ? nil : $0 })
+    }
+}
+
+/// Keeps asking while the call rings instead of giving up on the first failure.
+@MainActor
+enum IncomingIdentification {
+    enum Result: Equatable { case caller(String?), ended, unreachable, cancelled }
+
+    static func run(limit: TimeInterval, interval: UInt64 = 1_000_000_000,
+                    isCurrent: () -> Bool, lookup: () async -> IncomingLookup) async -> Result {
+        let deadline = Date().addingTimeInterval(limit)
+        while isCurrent() {
+            let answer = await lookup()
+            guard isCurrent() else { return .cancelled }
+            switch answer {
+            case .present(let caller): return .caller(caller)
+            case .ended: return .ended
+            case .unknown: break
+            }
+            if Date() >= deadline { return .unreachable }
+            do { try await Task.sleep(nanoseconds: interval) } catch { return .cancelled }
+        }
+        return .cancelled
+    }
+}

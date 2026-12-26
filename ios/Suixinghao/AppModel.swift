@@ -534,6 +534,50 @@ final class AppModel {
         checks["long_outage_shows_offline_hint"] = serviceLikelyOffline && connectionTitle.contains("NAS 可能离线")
         applyStatus(view("idle", nil))
         checks["recovered_status_clears_offline_hint"] = !serviceLikelyOffline && unreachableSince == nil
+        // 推送来电的服务核对（模拟接口）：问不到是“未知”，服务确认挂断或 Key 失效才算结束。
+        // 来电界面本身由 scripts/incoming-call-check.py 检查；模拟器会自行挂断系统来电。
+        func resetIncoming() {
+            pollTask?.cancel(); pollTask = nil; recoveryTask?.cancel(); recoveryTask = nil
+            manuallyDisconnected = false; demo = false; authenticationRejected = false; connected = true; isForeground = false
+            base = URL(string: fixtureAddress)!; smsToken = fixtureKey; voiceToken = "local-test"; voiceExpires = .distantFuture
+            status = nil; statusFresh = false
+        }
+        resetIncoming()
+        api.testRequest = { _, _ in throw URLError(.timedOut) }
+        checks["incoming_unreachable_is_unknown"] = await incomingCall("push") == .unknown
+        api.testRequest = { _, _ in Data(#"{"state":"ringing","available":true,"call_id":"push"}"#.utf8) }
+        checks["incoming_hidden_number_is_present"] = await incomingCall("push") == .present(caller: nil)
+        api.testRequest = { _, _ in Data(#"{"state":"idle","available":true,"call_id":""}"#.utf8) }
+        checks["incoming_idle_is_ended"] = await incomingCall("push") == .ended
+        api.testRequest = { _, _ in throw APIError(message: "invalid", statusCode: 401) }
+        checks["incoming_rejected_key_is_ended"] = await incomingCall("push") == .ended
+        resetIncoming()
+        try? ConnectionStore.save(.init(address: fixtureAddress, key: fixtureKey))
+        connected = false; base = nil; voiceToken = ""
+        var sessions = 0
+        api.testRequest = { path, _ in
+            if path == "voice-test/app/session" {
+                sessions += 1
+                if sessions == 1 { throw URLError(.cannotConnectToHost) }
+                return Data(#"{"token":"local-test","expires_in":900}"#.utf8)
+            }
+            return Data(#"{"state":"ringing","available":true,"call_id":"push","caller":"10086"}"#.utf8)
+        }
+        let coldFirst = await incomingCall("push"), coldSecond = await incomingCall("push")
+        checks["incoming_cold_start_recovers_on_retry"] = coldFirst == .unknown && coldSecond == .present(caller: "10086") && connected
+        resetIncoming()
+        var reads = 0, reachedAnswer = false
+        api.testRequest = { path, _ in
+            if path == "voice-test/status" { reads += 1; if reads < 3 { throw URLError(.timedOut) } }
+            if path == "voice-test/app/session" { reachedAnswer = true; throw URLError(.timedOut) } // Stop before audio starts.
+            return Data(#"{"state":"ringing","available":true,"call_id":"push","caller":"10086"}"#.utf8)
+        }
+        let answering = UUID()
+        beginSystemCall(answering)
+        _ = await answerSystemCall("push", uuid: answering)
+        checks["answer_retries_until_service_is_reachable"] = reads >= 3 && reachedAnswer
+        systemCallFinished(answering, remoteID: nil, stopRemote: false)
+        resetIncoming(); isForeground = true
         if let savedBefore { try? ConnectionStore.save(savedBefore) } else { try? ConnectionStore.clear() }
         manuallyDisconnected = savedBefore?.disconnected == true
         smsToken = ""; notice = nil
@@ -970,12 +1014,16 @@ final class AppModel {
         audioDiagnostics = "音频 入\(capture.taps)/\(capture.inputNonzero) 转\(capture.bytes)/\(capture.failures) 收\(audio.receivedFrames) 播\(audio.playedBuffers) \(audio.isEngineRunning ? "运行" : "停止")/\(audio.isActiveCall ? "启用" : "待机")"
         #endif
     }
-    func systemCaller(for callID: String) async -> (number: String, name: String?)? {
+    /// One attempt to ask the service about a pushed call. Network trouble is `unknown`
+    /// and worth another attempt; a missing or rejected login can never be answered.
+    func incomingCall(_ callID: String) async -> IncomingLookup {
         await restore()
-        guard connected else { return nil }
-        do { try await readStatus() } catch { return nil }
-        guard status?.call_id == callID, let caller = status?.caller, !caller.isEmpty else { return nil }
-        return (caller, await PhoneContacts.name(matching: caller))
+        guard connected else {
+            return manuallyDisconnected || authenticationRejected || ConnectionStore.load() == nil ? .ended : .unknown
+        }
+        do { try await readStatus() }
+        catch { return [401, 403].contains((error as? APIError)?.statusCode ?? 0) ? .ended : .unknown }
+        return status?.incoming(callID) ?? .unknown
     }
     func incomingReminderIsRinging(_ callID: String) async -> Bool? {
         guard connected else { return nil }
@@ -1336,10 +1384,12 @@ final class AppModel {
     func answerSystemCall(_ callID: String, uuid: UUID) async -> Bool {
         guard systemCallUUID == uuid else { return false }
         answeringSystemCallID = callID
-        await restore()
-        guard connected, systemCallUUID == uuid, answeringSystemCallID == callID else { return false }
-        do { try await readStatus() } catch { notice = "来电连接恢复失败，请检查网络。"; return false }
-        guard systemCallUUID == uuid, statusFresh, status?.state == "ringing", status?.call_id == callID else { return false }
+        // The phone may answer before its network is back; VoIPCalls ends the attempt after 15 seconds.
+        let found = await IncomingIdentification.run(limit: 15,
+            isCurrent: { self.systemCallUUID == uuid && self.answeringSystemCallID == callID },
+            lookup: { await self.incomingCall(callID) })
+        if found == .unreachable { notice = "来电连接恢复失败，请检查网络。" }
+        guard case .caller = found, connected, systemCallUUID == uuid, statusFresh, status?.state == "ringing", status?.call_id == callID else { return false }
         await answerRemote(uuid: uuid)
         let success = ownedCallID == callID && systemCallUUID == uuid
         if success { startPolling() }

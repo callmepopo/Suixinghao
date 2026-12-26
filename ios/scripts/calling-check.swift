@@ -1,7 +1,7 @@
 import Foundation
 
 @main struct CallingChecks {
-    static func main() throws {
+    @MainActor static func main() async throws {
         var count = 0
         func check(_ value: Bool, _ label: String) throws {
             guard value else { throw APIError(message: "检查失败：" + label) }
@@ -42,6 +42,32 @@ import Foundation
                   "外呼接通只上报一次")
         session.clear(next)
         try check(session.call == nil, "结束后释放系统通话槽位")
+        // 推送来电：问不到服务不等于对方已挂断。
+        func status(_ state: String, _ id: String?, caller: String? = nil, available: Bool = true) -> CallStatus {
+            CallStatus(state: state, available: available, recording: nil, call_id: id, caller: caller, media: nil, message: nil)
+        }
+        try check(status("ringing", "call-a", caller: "10086").incoming("call-a") == .present(caller: "10086"), "响铃中返回号码")
+        try check(status("ringing", "call-a").incoming("call-a") == .present(caller: nil), "隐藏号码仍是有效来电")
+        try check(status("ringing", "call-a", caller: "").incoming("call-a") == .present(caller: nil), "空号码按隐藏号码处理")
+        try check(status("idle", "").incoming("call-a") == .ended && status("idle", nil).incoming("call-a") == .ended, "服务空闲才算已挂断")
+        try check(status("ringing", "call-b", caller: "10086").incoming("call-a") == .ended, "已换成另一通时结束旧来电")
+        try check(status("idle", "", available: false).incoming("call-a") == .unknown, "模块暂时不可用时不下结论")
+
+        var answers: [IncomingLookup] = [.unknown, .unknown, .present(caller: nil)]
+        var lookups = 0
+        var current = true
+        func ask() async -> IncomingLookup { lookups += 1; return answers.isEmpty ? .unknown : answers.removeFirst() }
+        var found = await IncomingIdentification.run(limit: 5, interval: 1_000_000, isCurrent: { current }, lookup: ask)
+        try check(found == .caller(nil) && lookups == 3, "连不上时继续重试直到问到来电")
+        answers = [.unknown, .ended]; lookups = 0
+        found = await IncomingIdentification.run(limit: 5, interval: 1_000_000, isCurrent: { current }, lookup: ask)
+        try check(found == .ended && lookups == 2, "服务确认挂断后立即停止")
+        answers = []; lookups = 0
+        found = await IncomingIdentification.run(limit: 0.05, interval: 1_000_000, isCurrent: { current }, lookup: ask)
+        try check(found == .unreachable && lookups > 1, "一直连不上时到时限为止")
+        lookups = 0
+        found = await IncomingIdentification.run(limit: 5, interval: 1_000_000, isCurrent: { current }, lookup: { current = false; return await ask() })
+        try check(found == .cancelled && lookups == 1, "用户已处理后迟到的结果无效")
         print("系统拨号与通话生命周期检查 \(count) 项通过（不代表真机 CallKit/蜂窝拨号验收）")
     }
 }

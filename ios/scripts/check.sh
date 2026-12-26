@@ -41,3 +41,4 @@ python3 scripts/version.py
 python3 scripts/speaker-switch-check.py
 python3 scripts/voice-audio-route-check.py
 python3 scripts/media-reconnect-check.py
+python3 scripts/incoming-call-check.py

@@ -16,6 +16,8 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
     private var reminderTask: Task<Void, Never>?
     private var reminderCallID: String?
     private var reminderBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var identifying: UUID?
+    private static let hiddenCaller = "未知号码"
     private(set) var token: String?
 
     init(model: AppModel) {
@@ -88,14 +90,45 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
                     if !existing { self.reportEnded(reason: .failed) }
                     return
                 }
-                if let caller = await self.model?.systemCaller(for: id), self.session.contains(uuid) {
-                    self.provider.reportCall(with: uuid, updated: self.update(number: caller.number, name: caller.name))
-                    if !existing { self.startReminder(id: id, uuid: uuid) }
-                } else if self.session.contains(uuid) {
-                    self.reportEnded(reason: .remoteEnded)
-                }
+                await self.identify(id, uuid: uuid, remind: !existing)
             }
         }
+    }
+
+    /// Keeps ringing while the service cannot be reached; only the service can say the call is over.
+    private func identify(_ id: String, uuid: UUID, remind: Bool) async {
+        guard identifying != uuid else { return } // A repeated push joins the lookup already running.
+        identifying = uuid
+        var background = UIBackgroundTaskIdentifier.invalid
+        func endBackground() {
+            guard background != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(background); background = .invalid
+        }
+        background = UIApplication.shared.beginBackgroundTask(withName: "Incoming lookup") { [weak self] in
+            // Once suspended the App could no longer stop the ringing.
+            self?.giveUp(uuid); endBackground()
+        }
+        defer { if identifying == uuid { identifying = nil }; endBackground() }
+        let found = await IncomingIdentification.run(limit: 45, isCurrent: { self.session.contains(uuid) },
+                                                     lookup: { await self.model?.incomingCall(id) ?? .ended })
+        switch found {
+        case .caller(let number):
+            var name: String?
+            if let number { name = await PhoneContacts.name(matching: number) }
+            guard session.contains(uuid) else { return }
+            provider.reportCall(with: uuid, updated: update(number: number, name: name ?? number ?? Self.hiddenCaller))
+            if remind { startReminder(id: id, uuid: uuid) }
+        case .ended: if session.contains(uuid) { reportEnded(reason: .remoteEnded) }
+        case .unreachable: giveUp(uuid)
+        case .cancelled: break
+        }
+    }
+
+    private func giveUp(_ uuid: UUID) {
+        // An answered call has its own 15-second limit.
+        guard session.contains(uuid), session.call?.waitingForAudio == false,
+              session.call?.mediaStarted == false else { return }
+        reportEnded(reason: .unanswered)
     }
 
     private func request(_ action: CXCallAction) async throws {
@@ -167,7 +200,7 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
         do {
             if !alreadyReported {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    provider.reportNewIncomingCall(with: uuid, update: update(number: number, name: name)) { error in
+                    provider.reportNewIncomingCall(with: uuid, update: update(number: number, name: name ?? number ?? Self.hiddenCaller)) { error in
                         if let error, !Self.duplicateReport(error) { continuation.resume(throwing: error) }
                         else { continuation.resume() }
                     }

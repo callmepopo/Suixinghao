@@ -516,7 +516,7 @@ struct IncomingScreen: View {
             let btn = max(60, min(78, (width - 72) / 3))
             let off = model.callBusy || model.restoringConnection || !model.statusFresh || model.demo
             VStack(spacing: 8) {
-                Text(model.callerDisplayName ?? model.status?.caller ?? "号码未知")
+                Text(model.callerDisplayName ?? model.status?.caller ?? "未知号码")
                     .font(.system(size: 32, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.5)
                     .textSelection(.enabled)
                 Text("随行号 · 模块收到来电").font(.body).foregroundStyle(.white.opacity(0.75))
