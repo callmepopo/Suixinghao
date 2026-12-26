@@ -21,7 +21,7 @@ flowchart LR
 
 | 组成 | 职责 | 位置 |
 |---|---|---|
-| HiDeck | 模块发现、短信库、统一 AT 队列 | 第三方项目，[固定 2.1.23](hardware.md#hideck-必须固定-2123)，只引用 |
+| HiDeck | 模块发现、短信库、统一 AT 队列 | 第三方项目，[固定 2.1.24](hardware.md#hideck-固定版本)，只引用 |
 | 服务端 `voice-web` | App Key、电话控制、声音与事件通道、短信代理、诊断、推送 | `server/` |
 | 测试网页 | 基础电话测试、App Key 和推送开通管理，内嵌在服务端程序里 | `server/web/` |
 | Unraid 适配 | 守护脚本、QDC507 的声音路由、配置示例 | `deploy/unraid/` |

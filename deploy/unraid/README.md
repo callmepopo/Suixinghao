@@ -114,7 +114,7 @@ chmod 700 "$SXH" "$SXH/voice-web" "$SXH/service.sh"
 
 `recording.json` 内容为 `{"enabled":false}`，即关闭录音。**不要删除这个文件**：文件缺失或损坏时服务会恢复为录音。只有用户明确要求且通话参与者同意时才改为 `true`。
 
-### 3.2 启动 HiDeck（固定 2.1.23）
+### 3.2 启动 HiDeck（固定 2.1.24）
 
 ```sh
 umask 077; mkdir -p "$HD/config" "$HD/data" "$HD/logs"
@@ -129,10 +129,10 @@ HIDECK_DATA_DIR="$HD" docker compose -f "$SXH/release/deploy/unraid/docker-compo
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7577/ping     # 预期：200（启动后等约 20 秒）
 docker inspect hideck --format '{{index .Config.Labels "org.opencontainers.image.version"}} {{.Config.Image}}'
-# 预期：2.1.23 开头，镜像为 yibaiba/hideck:2.1.23
+# 预期：2.1.24 开头，镜像为 yibaiba/hideck:2.1.24
 ```
 
-版本不是 2.1.23 就停下，原因见[硬件说明](../../docs/hardware.md#hideck-必须固定-2123)。登录账号是 `admin`，密码在 `$HD/config/config.yaml` 里，让用户自己去看，不要打印到对话里。
+版本不是 2.1.24 就停下，原因见[硬件说明](../../docs/hardware.md#hideck-固定版本)。登录账号是 `admin`，密码在 `$HD/config/config.yaml` 里，让用户自己去看，不要打印到对话里。
 
 ### 3.3 在 HiDeck 里添加模块
 
@@ -427,7 +427,7 @@ echo "HTTPS_PROXY=$P" >> "$SXH/service.env"; svc stop; svc start
 
 QDC507 在第 4 项约 1 分钟后出现几秒对方听不到，是已知缺陷，不是部署错误。通话异常时先看 `$SXH/service.log`，对照[故障判断](../../docs/operations.md#故障判断)。
 
-最后给用户一份交付说明：安装目录、服务地址、HiDeck 账号密码在哪个文件、怎么停止和启动、升级时要注意什么（HiDeck 不能升级）、哪些验收项没做。
+最后给用户一份交付说明：安装目录、服务地址、HiDeck 账号密码在哪个文件、怎么停止和启动、升级时要注意什么（HiDeck 只用本手册固定的版本，不能自行升级）、哪些验收项没做。
 
 ## 信号不好时：锁定小区（可选）
 

@@ -1,4 +1,4 @@
-# HiDeck 2.1.23 configuration shape; generate a private random password first.
+# HiDeck 2.1.24 configuration shape; generate a private random password first.
 server:
   debug: false
   port: 7577
