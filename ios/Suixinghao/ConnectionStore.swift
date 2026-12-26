@@ -17,18 +17,20 @@ enum ConnectionStore {
 
 struct CallRecord: Codable, Identifiable {
     let id: String
-    let number: String
+    var number: String // Empty when the phone never reached the service to ask.
     let direction: String
     let startedAt: Date
     var answeredAt: Date?
     var endedAt: Date?
     var missedCallViewed: Bool? = nil
+    var unreachable: Bool? = nil
     var isMissedIncoming: Bool { direction == "来电" && answeredAt == nil && endedAt != nil }
     var isUnreadMissedIncoming: Bool { isMissedIncoming && missedCallViewed != true }
     var result: String {
         if endedAt == nil { return answeredAt == nil ? (direction == "来电" ? "呼入中" : "拨号中") : "通话中" }
         if answeredAt != nil { return "已接通" }
-        return isMissedIncoming ? "未接来电" : "未接通"
+        guard isMissedIncoming else { return "未接通" }
+        return unreachable == true ? "手机没连上 NAS" : "未接来电"
     }
     var duration: TimeInterval { answeredAt.map { max(0, (endedAt ?? Date()).timeIntervalSince($0)) } ?? 0 }
 }

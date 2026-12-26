@@ -62,17 +62,23 @@ struct UIBackgroundTaskIdentifier: Hashable { let rawValue: Int; static let inva
 }
 @MainActor enum DeviceTraits { static let mirrorsCallsToWatch = true }
 enum PhoneContacts { static func name(matching number: String) async -> String? { nil } }
-@MainActor final class IncomingCallReminder { static var shown: [String] = []; func show(_ id: String) async { Self.shown.append(id) }; func clear(_ id: String) {} }
+@MainActor final class IncomingCallReminder { static var shown: [String] = [], missed: [String] = []; func showMissed(_ id: String) { Self.missed.append(id) }; func show(_ id: String) async { Self.shown.append(id) }; func clear(_ id: String) {} }
 
 /// The service as the App sees it: each lookup takes the next answer, the last one repeats.
 @MainActor final class AppModel {
-    var answers: [IncomingLookup] = [], lookups = 0, notice: String?, systemCallPreparing = false, answered = false
+    var answers: [IncomingLookup] = [], lookups = 0, notice: String?, systemCallPreparing = false, answered = false, missed: [String] = [], hang = false
+    func recordUnreachableCall(_ id: String, startedAt: Date) { missed.append(id) }
     func incomingCall(_ id: String) async -> IncomingLookup {
         lookups += 1; await Task.yield()
+        if hang { try? await Task.sleep(nanoseconds: 3_000_000_000) } // One request that outlasts the limit.
         return answers.count > 1 ? answers.removeFirst() : answers[0]
     }
     func incomingReminderIsRinging(_ id: String) async -> Bool? { true }
-    func answerSystemCall(_ id: String, uuid: UUID) async -> Bool { answered = true; return true }
+    func answerSystemCall(_ id: String, uuid: UUID) async -> Bool {
+        answered = true
+        if case .present = answers[0] { return true }
+        try? await Task.sleep(nanoseconds: 5_000_000_000); return false
+    }
     func dialSystemCall(_ number: String, uuid: UUID) async -> Bool { false }
     func beginSystemCall(_ uuid: UUID) {}
     func systemCallFinished(_ uuid: UUID, remoteID: String?, stopRemote: Bool) {}
@@ -88,10 +94,10 @@ enum PhoneContacts { static func name(matching number: String) async -> String? 
         func check(_ value: Bool, _ label: String) { print((value ? "通过：" : "失败：") + label); if !value { failures += 1 } }
         func pause(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
         // Every scenario starts from a real push payload on a fresh VoIPCalls.
-        func ring(_ answers: [IncomingLookup]) async -> (AppModel, VoIPCalls, CXProvider, () async -> Void) {
-            let model = AppModel(); model.answers = answers
-            let calls = VoIPCalls(model: model), provider = CXProvider.last!
-            IncomingCallReminder.shown = []; UIApplication.shared.running = [:]
+        func ring(_ answers: [IncomingLookup], ringLimit: TimeInterval = 5, answerLimit: TimeInterval = 15, hang: Bool = false) async -> (AppModel, VoIPCalls, CXProvider, () async -> Void) {
+            let model = AppModel(); model.answers = answers; model.hang = hang
+            let calls = VoIPCalls(model: model, ringLimit: ringLimit, answerLimit: answerLimit), provider = CXProvider.last!
+            IncomingCallReminder.shown = []; IncomingCallReminder.missed = []; UIApplication.shared.running = [:]
             let push = { @MainActor in
                 await withCheckedContinuation { done in
                     calls.pushRegistry(PKPushRegistry(queue: nil), didReceiveIncomingPushWith: PKPushPayload(dictionaryPayload: ["call_id": "push"]),
@@ -110,16 +116,34 @@ enum PhoneContacts { static func name(matching number: String) async -> String? 
         check(IncomingCallReminder.shown == ["push"], "确认来电后只提醒手表一次")
         calls.synchronize(CallStatus(state: "idle", available: true, recording: nil, call_id: "", caller: nil, media: nil, message: nil))
         check(provider.ended == [.remoteEnded], "对方挂断后来电界面照常消失")
+        check(model.missed.isEmpty && IncomingCallReminder.missed.isEmpty, "连上过的来电不记成没连上 NAS")
+
+        (model, calls, provider, push) = await ring([.unknown], ringLimit: 1.5, hang: true)
+        await pause(0.8)
+        let early = provider.ended.isEmpty
+        await pause(0.8)
+        check(early && provider.ended == [.unanswered], "到时限就收掉界面，请求卡住也不拖延")
+        check(model.missed == ["push"] && IncomingCallReminder.missed == ["push"], "收掉时记一条未接并通知一次")
+        await pause(2)
+        check(model.missed.count == 1 && provider.ended.count == 1 && UIApplication.shared.running.isEmpty, "卡住的请求返回后不重复记录")
+
+        (model, calls, provider, push) = await ring([.unknown], ringLimit: 0.5, answerLimit: 1.5)
+        calls.provider(provider, perform: CXAnswerCallAction(call: provider.reported[0]))
+        calls.provider(provider, didActivate: AVAudioSession.sharedInstance())
+        await pause(0.8)
+        let waiting = provider.ended.isEmpty
+        await pause(1)
+        check(waiting && provider.ended == [.failed] && model.missed == ["push"], "接听后始终没连上，到接通时限才结束并记未接")
 
         (model, calls, provider, push) = await ring([.present(caller: nil)])
         check(provider.ended.isEmpty && provider.names.last == "未知号码", "隐藏号码显示“未知号码”并保持响铃")
 
         (model, calls, provider, push) = await ring([.ended])
-        check(provider.ended == [.remoteEnded] && model.lookups == 1, "服务确认已挂断时立即结束")
+        check(provider.ended == [.remoteEnded] && model.lookups == 1 && model.missed.isEmpty, "服务确认已挂断时立即结束")
 
         (model, calls, provider, push) = await ring([.unknown])
         UIApplication.shared.expire(); await pause(0.1)
-        check(provider.ended == [.unanswered] && UIApplication.shared.running.isEmpty, "后台时间用完仍没连上时收掉界面，不会一直响")
+        check(provider.ended == [.unanswered] && UIApplication.shared.running.isEmpty && model.missed == ["push"], "后台时间用完仍没连上时收掉界面并记未接")
 
         (model, calls, provider, push) = await ring([.unknown, .present(caller: "10086")])
         let answer = CXAnswerCallAction(call: provider.reported[0])
@@ -127,12 +151,14 @@ enum PhoneContacts { static func name(matching number: String) async -> String? 
         calls.provider(provider, didActivate: AVAudioSession.sharedInstance())
         UIApplication.shared.expire(); await pause(1.2)
         check(answer.fulfilled && model.answered && provider.ended.isEmpty && provider.names.last == "10086", "没连上时先接听，不会被收掉，连上后补显示号码")
+        UIApplication.shared.expire()
+        check(provider.ended.isEmpty && model.missed.isEmpty, "已确认的来电不受时限影响")
 
         (model, calls, provider, push) = await ring([.unknown, .present(caller: "10086")])
         calls.provider(provider, perform: CXEndCallAction(call: provider.reported[0]))
         let names = provider.names.count
         await pause(1.2)
-        check(provider.names.count == names && IncomingCallReminder.shown.isEmpty && UIApplication.shared.running.isEmpty, "拒接后迟到的结果无效")
+        check(provider.names.count == names && IncomingCallReminder.shown.isEmpty && model.missed.isEmpty && UIApplication.shared.running.isEmpty, "拒接后迟到的结果无效")
 
         (model, calls, provider, push) = await ring([.present(caller: nil)])
         try? await calls.answerIncoming(id: "push", number: nil, name: nil)

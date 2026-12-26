@@ -321,6 +321,7 @@ final class AppModel {
         if previewCallHistory {
             let now = Date()
             callHistory = [
+                .init(id: "preview-unreachable", number: "", direction: "来电", startedAt: now.addingTimeInterval(-20), endedAt: now.addingTimeInterval(-15), unreachable: true),
                 .init(id: "preview-missed-1", number: "0000000001", direction: "来电", startedAt: now.addingTimeInterval(-30), endedAt: now),
                 .init(id: "preview-missed-2", number: "0000000002", direction: "来电", startedAt: now.addingTimeInterval(-90), endedAt: now.addingTimeInterval(-60)),
                 .init(id: "preview-answered", number: "0000000003", direction: "来电", startedAt: now.addingTimeInterval(-150), answeredAt: now.addingTimeInterval(-145), endedAt: now.addingTimeInterval(-120)),
@@ -572,6 +573,18 @@ final class AppModel {
             if path == "voice-test/app/session" { reachedAnswer = true; throw URLError(.timedOut) } // Stop before audio starts.
             return Data(#"{"state":"ringing","available":true,"call_id":"push","caller":"10086"}"#.utf8)
         }
+        // 没连上的来电：冷启动时也能记下，读出后仍计入角标；连上时对方还在响铃就补上号码。
+        let historyBefore = CallHistoryStore.load(server: fixtureAddress)
+        endpoint = ""; callHistory = []
+        recordUnreachableCall("push-missed", startedAt: Date()); recordUnreachableCall("push-missed", startedAt: Date())
+        let stored = CallHistoryStore.load(server: fixtureAddress).filter { $0.id == "push-missed" }
+        checks["unreachable_call_is_saved_as_missed_once"] = stored.count == 1 && stored[0].isUnreadMissedIncoming && stored[0].result == "手机没连上 NAS"
+        applyStatus(CallStatus(state: "ringing", available: true, recording: nil, call_id: "push-missed", caller: "10086", media: nil, message: nil))
+        applyStatus(view("idle", nil))
+        let filled = CallHistoryStore.load(server: fixtureAddress).filter { $0.id == "push-missed" }
+        checks["unreachable_call_gets_number_later"] = filled.count == 1 && filled[0].number == "10086" && filled[0].isMissedIncoming
+        if historyBefore.isEmpty { try? CallHistoryStore.clear(server: fixtureAddress) } else { try? CallHistoryStore.save(historyBefore, server: fixtureAddress) }
+        endpoint = ""; callHistory = []; statusFresh = false
         let answering = UUID()
         beginSystemCall(answering)
         _ = await answerSystemCall("push", uuid: answering)
@@ -1501,9 +1514,27 @@ final class AppModel {
         try? CallHistoryStore.save(callHistory, server: endpoint)
     }
     private func addCallRecord(id: String, number: String, direction: String) {
-        guard !id.isEmpty, !number.isEmpty, !callHistory.contains(where: { $0.id == id }) else { return }
+        guard !id.isEmpty, !number.isEmpty else { return }
+        if let index = callHistory.firstIndex(where: { $0.id == id }) {
+            // Given up as unreachable, but the service answered while the caller was still waiting.
+            guard callHistory[index].number.isEmpty else { return }
+            callHistory[index].number = number; callHistory[index].endedAt = nil
+            persistCallHistory(); return
+        }
         callHistory.insert(CallRecord(id: id, number: number, direction: direction,
                                       startedAt: Date(), answeredAt: nil, endedAt: nil), at: 0)
+        if callHistory.count > 200 { callHistory.removeLast(callHistory.count - 200) }
+        persistCallHistory()
+    }
+    /// The push arrived but the phone never reached the service, so only the time is known.
+    func recordUnreachableCall(_ id: String, startedAt: Date) {
+        if endpoint.isEmpty, let saved = ConnectionStore.load() { // Woken from a cold start: nothing is loaded yet.
+            endpoint = saved.address
+            callHistory = CallHistoryStore.load(server: endpoint)
+        }
+        guard !endpoint.isEmpty, !id.isEmpty, !callHistory.contains(where: { $0.id == id }) else { return }
+        callHistory.insert(CallRecord(id: id, number: "", direction: "来电", startedAt: startedAt, answeredAt: nil,
+                                      endedAt: Date(), unreachable: true), at: 0)
         if callHistory.count > 200 { callHistory.removeLast(callHistory.count - 200) }
         persistCallHistory()
     }

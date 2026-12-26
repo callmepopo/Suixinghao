@@ -9,7 +9,7 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var historyDialNumber: String?
     #if DEBUG
-    @State private var selectedTab: AppTab = ProcessInfo.processInfo.arguments.contains("--preview-settings") ? .settings : (ProcessInfo.processInfo.arguments.contains("--preview-messages") ? .messages : .phone)
+    @State private var selectedTab: AppTab = ProcessInfo.processInfo.arguments.contains("--preview-call-history") ? .history : ProcessInfo.processInfo.arguments.contains("--preview-settings") ? .settings : (ProcessInfo.processInfo.arguments.contains("--preview-messages") ? .messages : .phone)
     #else
     @State private var selectedTab: AppTab = .phone
     #endif
@@ -92,14 +92,14 @@ struct CallHistoryView: View {
                     ContentUnavailableView("暂无通话记录", systemImage: "clock", description: Text("此手机使用随行号产生的通话会显示在这里。"))
                 }
                 ForEach(model.callHistory) { record in
-                    Button { selectNumber(record.number) } label: {
+                    Button { if !record.number.isEmpty { selectNumber(record.number) } } label: {
                         HStack(spacing: 12) {
                             Image(systemName: record.direction == "来电" ? "phone.arrow.down.left" : "phone.arrow.up.right")
                                 .foregroundStyle(record.isMissedIncoming ? .red : .teal)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(names[normalized(record.number)] ?? record.number)
+                                Text(record.number.isEmpty ? "未接来电" : names[normalized(record.number)] ?? record.number)
                                     .font(.headline).foregroundStyle(.primary)
-                                if names[normalized(record.number)] != nil {
+                                if !record.number.isEmpty, names[normalized(record.number)] != nil {
                                     Text(record.number).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Text("\(record.direction) · \(record.result)" + (record.answeredAt == nil ? "" : " · \(Int(record.duration)) 秒"))

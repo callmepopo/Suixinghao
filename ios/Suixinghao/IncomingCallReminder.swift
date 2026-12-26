@@ -29,6 +29,7 @@ private final class SystemReminderNotifications: ReminderNotificationDelivering 
 @MainActor
 final class IncomingCallReminder {
     static let category = "suixinghao.incoming-reminder"
+    static let missedCategory = "suixinghao.missed-call"
     private let delivery: any ReminderNotificationDelivering
     private var state = IncomingReminderState()
     private func identifier(_ id: String) -> String { Self.category + "." + id }
@@ -43,6 +44,17 @@ final class IncomingCallReminder {
         catch { _ = state.clear(id); return }
         // Ending/answering may race the asynchronous add operation.
         if state.active != id { remove(id) }
+    }
+
+    /// Stays until the user clears it, unlike the reminder above.
+    func showMissed(_ id: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "未接来电"
+        content.body = "手机没连上 NAS，没能接听。"
+        content.categoryIdentifier = Self.missedCategory
+        content.threadIdentifier = Self.missedCategory
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.missedCategory + "." + id, content: content, trigger: nil))
     }
 
     func clear(_ id: String) {

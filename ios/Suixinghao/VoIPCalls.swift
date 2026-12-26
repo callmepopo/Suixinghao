@@ -16,12 +16,15 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
     private var reminderTask: Task<Void, Never>?
     private var reminderCallID: String?
     private var reminderBackgroundTask: UIBackgroundTaskIdentifier = .invalid
-    private var identifying: UUID?
+    private var identifying: (uuid: UUID, since: Date)? // Set until the service has answered.
     private static let hiddenCaller = "未知号码"
     private(set) var token: String?
+    private let ringLimit: TimeInterval // Without the service the call cannot be answered, so do not ring for long.
+    private let answerLimit: TimeInterval
 
-    init(model: AppModel) {
+    init(model: AppModel, ringLimit: TimeInterval = 5, answerLimit: TimeInterval = 15) {
         self.model = model
+        self.ringLimit = ringLimit; self.answerLimit = answerLimit
         let configuration = CXProviderConfiguration()
         configuration.supportsVideo = false
         configuration.maximumCallsPerCallGroup = 1
@@ -95,10 +98,10 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
         }
     }
 
-    /// Keeps ringing while the service cannot be reached; only the service can say the call is over.
+    /// Asks again for a few seconds when the service cannot be reached, then leaves a missed call.
     private func identify(_ id: String, uuid: UUID, remind: Bool) async {
-        guard identifying != uuid else { return } // A repeated push joins the lookup already running.
-        identifying = uuid
+        guard identifying?.uuid != uuid else { return } // A repeated push joins the lookup already running.
+        identifying = (uuid, Date())
         var background = UIBackgroundTaskIdentifier.invalid
         func endBackground() {
             guard background != .invalid else { return }
@@ -108,9 +111,18 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
             // Once suspended the App could no longer stop the ringing.
             self?.giveUp(uuid); endBackground()
         }
-        defer { if identifying == uuid { identifying = nil }; endBackground() }
-        let found = await IncomingIdentification.run(limit: 45, isCurrent: { self.session.contains(uuid) },
+        defer { endBackground() }
+        // A separate timer, because one hanging request can outlast the limit.
+        let limit = Task { [weak self, ringLimit] in
+            do { try await Task.sleep(nanoseconds: UInt64(ringLimit * 1_000_000_000)) } catch { return }
+            self?.giveUp(uuid)
+        }
+        // An answered call keeps looking until its own limit ends it.
+        let found = await IncomingIdentification.run(limit: ringLimit + answerLimit, isCurrent: { self.session.contains(uuid) },
                                                      lookup: { await self.model?.incomingCall(id) ?? .ended })
+        limit.cancel()
+        if found == .unreachable { giveUp(uuid) }
+        if identifying?.uuid == uuid { identifying = nil }
         switch found {
         case .caller(let number):
             var name: String?
@@ -119,16 +131,24 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
             provider.reportCall(with: uuid, updated: update(number: number, name: name ?? number ?? Self.hiddenCaller))
             if remind { startReminder(id: id, uuid: uuid) }
         case .ended: if session.contains(uuid) { reportEnded(reason: .remoteEnded) }
-        case .unreachable: giveUp(uuid)
-        case .cancelled: break
+        case .unreachable, .cancelled: break
         }
     }
 
     private func giveUp(_ uuid: UUID) {
-        // An answered call has its own 15-second limit.
-        guard session.contains(uuid), session.call?.waitingForAudio == false,
+        // Not for a call the service has confirmed, nor for an answered one, which has its own limit.
+        guard identifying?.uuid == uuid, session.contains(uuid), session.call?.waitingForAudio == false,
               session.call?.mediaStarted == false else { return }
+        recordUnreachable(uuid)
         reportEnded(reason: .unanswered)
+    }
+
+    /// A call that never reached the service would otherwise leave no trace.
+    private func recordUnreachable(_ uuid: UUID) {
+        guard let lookup = identifying, lookup.uuid == uuid, session.contains(uuid),
+              let id = session.call?.remoteID else { return }
+        model?.recordUnreachableCall(id, startedAt: lookup.since)
+        reminder.showMissed(id)
     }
 
     private func request(_ action: CXCallAction) async throws {
@@ -223,9 +243,10 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
 
     private func armTimeout(_ uuid: UUID) {
         setupTimeout?.cancel()
-        setupTimeout = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }
+        setupTimeout = Task { [weak self, answerLimit] in
+            do { try await Task.sleep(nanoseconds: UInt64(answerLimit * 1_000_000_000)) } catch { return }
             guard let self, self.session.contains(uuid) else { return }
+            self.recordUnreachable(uuid)
             self.model?.notice = "通话连接超时，已结束本次尝试，请重试。"
             self.finish(uuid, reason: .failed, stopRemote: true)
         }
@@ -264,7 +285,7 @@ final class VoIPCalls: NSObject, @preconcurrency PKPushRegistryDelegate, @precon
             guard session.contains(call.uuid) else { return }
             setupTimeout?.cancel(); setupTimeout = nil
             if success { model?.systemCallPreparing = false }
-            else { finish(call.uuid, reason: .failed, stopRemote: true) }
+            else { recordUnreachable(call.uuid); finish(call.uuid, reason: .failed, stopRemote: true) }
         }
     }
 

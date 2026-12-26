@@ -117,7 +117,7 @@ final class SMSNotifications: NSObject, UIApplicationDelegate, @preconcurrency I
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        if response.notification.request.content.categoryIdentifier == IncomingCallReminder.category {
+        if [IncomingCallReminder.category, IncomingCallReminder.missedCategory].contains(response.notification.request.content.categoryIdentifier) {
             // Tapping only opens the app; it never answers, ends a call or opens SMS.
             Task { await model?.refresh() }
             completionHandler()
